@@ -66,6 +66,29 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
   async self() {
     return (this.botId ??= ((await this.rest.get(Routes.user('@me'))) as APIUser).id);
   }
+  async dashboardGuilds() {
+    const guilds: { id: string; name: string }[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const query = new URLSearchParams({ limit: '200', ...(after ? { after } : {}) });
+      const batch = (await this.rest.get(Routes.userGuilds(), { query })) as { id: string; name: string }[];
+      guilds.push(...batch.map(({ id, name }) => ({ id, name })));
+      if (batch.length < 200) return guilds;
+      after = batch[batch.length - 1]!.id;
+    }
+  }
+  async dashboardGuild(guildId: string) {
+    const guild = (await this.rest.get(Routes.guild(guildId), {
+      query: new URLSearchParams({ with_counts: 'true' }),
+    })) as APIGuild;
+    return { name: guild.name, memberCount: guild.approximate_member_count ?? null };
+  }
+  async dashboardChannels(guildId: string) {
+    const channels = (await this.rest.get(Routes.guildChannels(guildId))) as APIChannel[];
+    return channels
+      .filter((channel) => channel.type === ChannelType.GuildText)
+      .map((channel) => ({ id: channel.id, name: channel.name }));
+  }
   async assertChannel(a: Actor, channelId: string, type?: number) {
     const channel = (await this.rest.get(Routes.channel(channelId))) as APIChannel;
     requireThat(

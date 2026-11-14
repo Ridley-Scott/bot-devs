@@ -25,6 +25,7 @@ let page = 'overview',
   guildId = '',
   csrf = '',
   authenticated = false,
+  guilds = [],
   demo = new URLSearchParams(location.search).has('demo'),
   rows = [],
   settings = { base: {}, modules: [] },
@@ -253,7 +254,14 @@ function renderTable() {
 function renderMetrics(data) {
   $('metrics').replaceChildren();
   for (const [label, value, icon, note] of [
-    ['Membros ativos', data?.members, '♧', 'Pessoas construindo juntas'],
+    [
+      data?.serverMembers != null ? 'Membros do servidor' : 'Membros com atividade',
+      data?.serverMembers ?? data?.members,
+      '♧',
+      data?.serverMembers != null
+        ? 'Total aproximado informado pelo Discord'
+        : 'Pessoas com atividade registrada no bot',
+    ],
     ['Desafios abertos', data?.activeChallenges, '⌘', 'Prontos para novas soluções'],
     ['Desafios criados', data?.challenges, '↗', 'Aprendizado em cada tentativa'],
     ['DevCoins em circulação', data?.totalCoins, '◉', 'Recompensas da comunidade'],
@@ -301,12 +309,18 @@ function renderMetrics(data) {
   $('chart-caption').textContent = demo
     ? '171 submissões nesta semana'
     : data?.updatedAt
-      ? 'Atividade registrada no servidor'
+      ? activity.some((count) => count > 0)
+        ? 'Atividade registrada no servidor'
+        : 'Nenhuma submissão nos últimos 7 dias'
       : 'Aguardando dados do servidor';
 }
 async function navigate(next) {
   page = next;
   $('sidebar').classList.remove('open');
+  $('setup-notice').classList.toggle(
+    'hidden',
+    demo || !guildId || guilds.find((g) => g.id === guildId)?.configured !== false,
+  );
   $('search').value = '';
   document
     .querySelectorAll('.nav-item')
@@ -405,6 +419,12 @@ async function navigate(next) {
 }
 function showSettings() {
   const module = $('settings-module').value;
+  $('settings-channel-label').classList.toggle('hidden', module !== 'base');
+  $('settings-channel').replaceChildren(
+    new Option('Selecione um canal', ''),
+    ...(settings.channels ?? []).map((channel) => new Option(`#${channel.name}`, channel.id)),
+  );
+  $('settings-channel').value = settings.base.channelId ?? '';
   $('settings-json').value = JSON.stringify(
     module === 'base' ? settings.base : (settings.modules.find((m) => m.key === module)?.data ?? {}),
     null,
@@ -432,6 +452,15 @@ $('guild').onchange = () => {
   navigate(page);
 };
 $('settings-module').onchange = showSettings;
+$('settings-channel').onchange = () => {
+  try {
+    const config = JSON.parse($('settings-json').value);
+    config.channelId = $('settings-channel').value;
+    $('settings-json').value = JSON.stringify(config, null, 2);
+  } catch {
+    toast('Corrija a configuração JSON antes de selecionar o canal.');
+  }
+};
 document.querySelectorAll('[data-goto]').forEach((b) => (b.onclick = () => navigate(b.dataset.goto)));
 $('primary').onclick = () => {
   if (demo) return toast('Demonstração somente para leitura. Conecte um servidor para criar desafios.');
@@ -477,6 +506,13 @@ $('settings-form').onsubmit = async (e) => {
       }),
     });
     toast('Configurações salvas e registradas na auditoria.');
+    if ($('settings-module').value === 'base') {
+      const guild = guilds.find((g) => g.id === guildId);
+      if (guild) guild.configured = true;
+      $('setup-notice').classList.add('hidden');
+      settings = await api(`/api/guilds/${guildId}/settings`);
+      showSettings();
+    }
     $('settings-confirm').checked = false;
   } catch (error) {
     toast(error.message);
@@ -523,14 +559,15 @@ async function boot() {
       authenticated = result.authenticated;
       csrf = result.csrf ?? '';
       if (authenticated) {
+        $('environment').textContent = 'ONLINE';
         $('login').classList.add('hidden');
         $('logout').classList.remove('hidden');
         $('connection').textContent = 'Discord conectado';
-        const guilds = await api('/api/guilds');
+        guilds = await api('/api/guilds');
         $('guild').replaceChildren(...guilds.map((g) => new Option(g.name, g.id)));
         if (!guilds.length) {
           $('guild').append(new Option('Nenhum servidor', ''));
-          toast('Configure um servidor com /desafio configurar e verifique suas permissões.');
+          toast('Adicione o bot ao seu servidor e entre com uma conta que tenha Gerenciar Servidor.');
         }
         guildId = guilds[0]?.id ?? '';
       }

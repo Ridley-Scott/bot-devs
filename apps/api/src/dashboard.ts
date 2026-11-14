@@ -19,6 +19,9 @@ const equal = (a: string, b: string) =>
   a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 export interface DashboardAuthority {
   actor(guildId: string, userId: string): Promise<Actor>;
+  dashboardGuilds?(): Promise<{ id: string; name: string }[]>;
+  dashboardGuild?(guildId: string): Promise<{ name: string; memberCount: number | null }>;
+  dashboardChannels?(guildId: string): Promise<{ id: string; name: string | null }[]>;
 }
 export const moduleKinds: Record<string, string[]> = {
   battles: ['battle', 'tournament'],
@@ -189,9 +192,13 @@ export async function registerDashboard(
     return { ok: true };
   });
   app.get('/api/guilds', async (req) => {
-    const s = await session(req),
-      guilds = await db.guild.findMany({ select: { id: true } }),
-      visible = [];
+    const s = await session(req);
+    const stored = await db.guild.findMany({ select: { id: true } });
+    const configured = new Set(stored.map((g) => g.id));
+    const guilds = authority.dashboardGuilds
+      ? await authority.dashboardGuilds()
+      : stored.map((g) => ({ ...g, name: `Servidor ${g.id.slice(-6)}` }));
+    const visible = [];
     for (const guild of guilds) {
       try {
         const a = await authority.actor(guild.id, s.userId);
@@ -200,21 +207,33 @@ export async function registerDashboard(
         });
         const scopes = Object.values(staff?.data ?? {}).flat() as string[];
         if (a.manager || a.admin || a.roles.some((r) => scopes.includes(r)))
-          visible.push({ id: guild.id, name: `Servidor ${guild.id.slice(-6)}`, admin: Boolean(a.admin) });
-      } catch {
-        /* Inaccessible guilds are omitted. */
+          visible.push({
+            id: guild.id,
+            name: guild.name,
+            admin: Boolean(a.admin),
+            configured: configured.has(guild.id),
+          });
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (status === 403 || status === 404) continue;
+        throw error;
       }
     }
     return visible;
   });
   app.get('/api/guilds/:guildId/settings', async (req) => {
     const a = await actor(req);
-    const guild = await db.guild.findUniqueOrThrow({ where: { id: a.guildId } });
+    const guild = await db.guild.findUnique({ where: { id: a.guildId } });
     const modules = await db.domainRecord.findMany({
       where: { guildId: a.guildId, kind: 'settings' },
       select: { key: true, data: true },
     });
-    return { base: guild.config, modules };
+    return {
+      base: guild?.config ?? { channelId: '', timezone: 'America/Sao_Paulo', dailyTime: '09:00' },
+      modules,
+      configured: Boolean(guild),
+      channels: (await authority.dashboardChannels?.(a.guildId)) ?? [],
+    };
   });
   app.patch('/api/guilds/:guildId/settings', async (req) => {
     const a = await actor(req, true);
@@ -252,20 +271,33 @@ export async function registerDashboard(
   });
   app.get('/api/guilds/:guildId/analytics', async (req) => {
     const a = await actor(req);
-    const row = await db.domainRecord.findUnique({
-      where: { guildId_kind_key: { guildId: a.guildId, kind: 'analytics', key: 'overview' } },
-    });
-    return (
-      row?.data ?? {
-        pending: true,
-        members: 0,
-        challenges: 0,
-        activeChallenges: 0,
-        totalCoins: 0,
-        records: [],
-        updatedAt: null,
-      }
-    );
+    const guildId = a.guildId;
+    const now = new Date();
+    const firstDay = new Date(now);
+    firstDay.setUTCHours(0, 0, 0, 0);
+    firstDay.setUTCDate(firstDay.getUTCDate() - 6);
+    const [members, challenges, activeChallenges, balance, dayCounts, discord] = await Promise.all([
+      db.account.count({ where: { guildId } }),
+      db.challenge.count({ where: { guildId } }),
+      db.challenge.count({ where: { guildId, status: 'OPEN' } }),
+      db.account.aggregate({ where: { guildId }, _sum: { coins: true } }),
+      db.$queryRaw<
+        { day: string; count: number }[]
+      >`SELECT to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS day, count(*)::int AS count FROM challenge_submissions WHERE guild_id=${guildId} AND created_at>=${firstDay} GROUP BY day`,
+      authority.dashboardGuild?.(guildId),
+    ]);
+    return {
+      members,
+      serverMembers: discord?.memberCount ?? null,
+      challenges,
+      activeChallenges,
+      totalCoins: balance._sum.coins ?? 0,
+      activity: Array.from({ length: 7 }, (_, i) => {
+        const day = new Date(firstDay.getTime() + i * 86400000).toISOString().slice(0, 10);
+        return { day, count: dayCounts.find((d) => d.day === day)?.count ?? 0 };
+      }),
+      updatedAt: now.toISOString(),
+    };
   });
   app.get('/api/guilds/:guildId/audit-logs', async (req) => {
     const a = await actor(req);

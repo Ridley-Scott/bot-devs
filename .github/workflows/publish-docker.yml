@@ -1,6 +1,16 @@
 name: Publish Docker Hub
 on:
   workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'prisma/**'
+      - 'tests/**'
+      - 'Dockerfile'
+      - 'package*.json'
+      - '.github/workflows/publish-docker.yml'
 permissions:
   contents: read
 jobs:

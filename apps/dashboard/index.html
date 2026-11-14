@@ -58,6 +58,10 @@
             Sair da demonstração ↗
           </button>
         </div>
+        <div id="setup-notice" class="notice hidden" role="status">
+          Servidor conectado. Escolha o canal de desafios para concluir a configuração inicial.
+          <button data-goto="settings">Configurar servidor ↗</button>
+        </div>
         <section id="welcome" class="welcome">
           <div>
             <span class="eyebrow">COMECE POR AQUI</span>
@@ -168,6 +172,10 @@
                 <option value="moderation">Moderação</option>
                 <option value="tickets">Tickets</option>
                 <option value="reputation">Reputação</option>
+              </select></label
+            ><label id="settings-channel-label"
+              >Canal de desafios<select id="settings-channel">
+                <option value="">Selecione um canal</option>
               </select></label
             ><label
               >Configuração JSON<textarea
