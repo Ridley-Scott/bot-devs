@@ -2,6 +2,8 @@
 
 Este fluxo compila no GitHub Actions e publica duas imagens no Docker Hub: aplicação e migrations. A VPS baixa as imagens e inicia os serviços; não precisa receber o código-fonte nem executar npm/build.
 
+Contas informadas: GitHub `Ridley-Scott`, Docker Hub `ridleyscott`. Nomes preparados para publicação: `ridleyscott/dev-community` e `ridleyscott/dev-community-migrate`. O repositório de código pretendido é `Ridley-Scott/dev-community-bot`; sua criação e a publicação das imagens ainda precisam ser confirmadas pela plataforma.
+
 ## Publicar uma versão
 
 1. Coloque este repositório no seu GitHub.
