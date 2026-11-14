@@ -74,6 +74,35 @@ test('Logs Discord saem da auditoria com retry seguro e sem conteúdo sensível'
     await deliverEvent(fixture.db, port, event.id);
     expect(sent).toBe(1);
     expect(await fixture.db.auditLog.count({ where: { id: audit.id } })).toBe(1);
+    await fixture.db.domainRecord.create({
+      data: {
+        guildId: manager.guildId,
+        kind: 'settings',
+        key: 'moderation',
+        data: { logChannelId: config.channelId },
+      },
+    });
+    const incident = await fixture.db.outboxEvent.create({
+      data: {
+        guildId: manager.guildId,
+        actorId: manager.userId,
+        type: 'automod.detected',
+        idempotencyKey: 'test-automod-log',
+        payload: { userId: member.userId, channelId: '77777777777777777', reasons: ['word'] },
+      },
+    });
+    let destination = '';
+    await deliverEvent(
+      fixture.db,
+      {
+        send: async (channelId, _content, _id, embed) => {
+          destination = channelId;
+          expect(embed?.title).toContain('Mensagem removida');
+        },
+      },
+      incident.id,
+    );
+    expect(destination).toBe(config.channelId);
   } finally {
     await fixture.close();
   }

@@ -146,7 +146,7 @@ export async function handleChallenge(i: ChatInputCommandInteraction, service: C
     const text = JSON.stringify(result, null, 2);
     await i.editReply({
       embeds: [resultEmbed('desafios', result, i.user)],
-      ...(text.length > 3800
+      ...(text.length > 3800 || (Array.isArray(result) && result.length > 10)
         ? { files: [new AttachmentBuilder(Buffer.from(text), { name: 'resultado.json' })] }
         : {}),
       allowedMentions: { parse: [] },

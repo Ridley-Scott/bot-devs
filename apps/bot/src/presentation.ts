@@ -80,6 +80,12 @@ export function resultEmbed(command: string, result: unknown, user: User): APIEm
       const filled = Math.round(Math.max(0, Math.min(1, data.progress)) * 10);
       embed.description = `${'▰'.repeat(filled)}${'▱'.repeat(10 - filled)} **${Math.round(data.progress * 100)}%** para o próximo nível`;
     }
-  } else embed.description = display(result).slice(0, 3800);
+  } else {
+    embed.description = display(result).slice(0, 3800);
+    if (Array.isArray(result) && result.length > 10)
+      embed.footer = {
+        text: `Mostrando 10 de ${result.length} registros. Lista completa no arquivo privado.`,
+      };
+  }
   return embed;
 }

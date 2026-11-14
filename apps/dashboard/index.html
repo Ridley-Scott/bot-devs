@@ -264,10 +264,15 @@
           </div>
           <form id="staff-form">
             <label
-              >IDs dos cargos de comunicação, separados por vírgula<input
-                name="communicationsRoleIds" /></label
-            ><label>IDs dos cargos de gestão de cargos cosméticos<input name="roleManagerRoleIds" /></label
-            ><label>IDs dos cargos de moderação interna<input name="moderatorRoleIds" /></label
+              >Cargos de comunicação<select name="communicationsRoleIds" multiple size="5"></select></label
+            ><label
+              >Cargos de gestão de cargos cosméticos<select
+                name="roleManagerRoleIds"
+                multiple
+                size="5"
+              ></select></label
+            ><label
+              >Cargos de moderação interna<select name="moderatorRoleIds" multiple size="5"></select></label
             ><label class="checkbox"
               ><input type="checkbox" required />Confirmo as permissões da equipe.</label
             ><button class="button accent">Salvar equipe</button

@@ -5,7 +5,19 @@ export async function recordAudit(tx: Prisma.TransactionClient, data: Prisma.Aud
     where: { guildId_kind_key: { guildId: data.guildId, kind: 'settings', key: 'logs' } },
   });
   const config = settings?.data as { enabled?: boolean; channelId?: string } | undefined;
-  if (config?.enabled && config.channelId && data.actorId !== '00000000000000000') {
+  const operational = [
+    'automod_window.updated',
+    'raid_window.updated',
+    'message_fingerprint.updated',
+    'message_xp.updated',
+    'event_receipt.updated',
+  ];
+  if (
+    config?.enabled &&
+    config.channelId &&
+    data.actorId !== '00000000000000000' &&
+    !operational.includes(data.action)
+  ) {
     await tx.outboxEvent.create({
       data: {
         guildId: data.guildId,

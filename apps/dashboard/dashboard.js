@@ -371,8 +371,18 @@ async function navigate(next) {
     if (page === 'staff' && authenticated && guildId && !demo) {
       try {
         const cfg = await api(`/api/guilds/${guildId}/staff`);
-        for (const key of ['communicationsRoleIds', 'roleManagerRoleIds', 'moderatorRoleIds'])
-          $('staff-form').elements.namedItem(key).value = (cfg[key] ?? []).join(', ');
+        const metadata = await api(`/api/guilds/${guildId}/settings`);
+        for (const key of ['communicationsRoleIds', 'roleManagerRoleIds', 'moderatorRoleIds']) {
+          $('staff-form')
+            .elements.namedItem(key)
+            .replaceChildren(
+              ...metadata.roles.map((role) => {
+                const option = new Option(role.name, role.id);
+                option.selected = (cfg[key] ?? []).includes(role.id);
+                return option;
+              }),
+            );
+        }
       } catch (error) {
         toast(error.message);
       }
@@ -656,10 +666,7 @@ formAction('staff-form', async (data) =>
       settings: Object.fromEntries(
         ['communicationsRoleIds', 'roleManagerRoleIds', 'moderatorRoleIds'].map((key) => [
           key,
-          data[key]
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
+          [...$('staff-form').elements.namedItem(key).selectedOptions].map((option) => option.value),
         ]),
       ),
       confirm: true,

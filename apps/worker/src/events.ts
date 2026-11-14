@@ -45,6 +45,37 @@ export async function deliverEvent(db: PrismaClient, port: NotificationPort, eve
         footer: { text: `Auditoria ${audit.id}` },
       });
   }
+  if (['automod.detected', 'automod.raid'].includes(event.type)) {
+    const settings = await db.domainRecord.findUnique({
+      where: { guildId_kind_key: { guildId: event.guildId, kind: 'settings', key: 'moderation' } },
+    });
+    const config = settings?.data as { logChannelId?: string } | undefined;
+    if (config?.logChannelId) {
+      const payload = event.payload as {
+        userId?: string;
+        channelId?: string;
+        reasons?: string[];
+        count?: number;
+      };
+      await port.send(config.logChannelId, 'Registro do automod', event.id, {
+        color: 0xffb454,
+        title: event.type === 'automod.raid' ? 'Automod · Alerta de entradas' : 'Automod · Mensagem removida',
+        description:
+          event.type === 'automod.raid'
+            ? `${payload.count ?? 0} entradas em um minuto. Verifique a comunidade.`
+            : 'Uma regra de proteção foi acionada. O conteúdo da mensagem não é publicado neste log.',
+        fields:
+          event.type === 'automod.detected'
+            ? [
+                { name: 'Membro', value: payload.userId ?? '—', inline: true },
+                { name: 'Canal', value: payload.channelId ?? '—', inline: true },
+                { name: 'Regras', value: (payload.reasons ?? []).join(', ') || '—' },
+              ]
+            : [],
+        timestamp: event.createdAt.toISOString(),
+      });
+    }
+  }
   if (['challenge.published', 'challenge.closed'].includes(event.type)) {
     const { challengeId } = event.payload as { challengeId: string };
     const c = await db.challenge.findUniqueOrThrow({
@@ -64,7 +95,6 @@ export async function deliverEvent(db: PrismaClient, port: NotificationPort, eve
       'event.reminder',
       'ticket.escalated',
       'question.reminder',
-      'automod.raid',
       'inventory.item_expired',
     ].includes(event.type)
   ) {

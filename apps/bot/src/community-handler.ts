@@ -91,7 +91,7 @@ export async function handleCommunity(i: ChatInputCommandInteraction, router: Co
     const content = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
     await i.editReply({
       embeds: [resultEmbed(group, result, user ?? i.user)],
-      ...(content.length > 3800
+      ...(content.length > 3800 || (Array.isArray(result) && result.length > 10)
         ? {
             files: [
               new AttachmentBuilder(Buffer.from(content), {
