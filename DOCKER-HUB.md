@@ -27,6 +27,24 @@ docker compose --env-file .env.production -f compose.registry.yaml run --rm regi
 
 Esse Compose usa a porta **127.0.0.1:3001**, configurável, e não ocupa 80/443. Encaminhe seu domínio HTTPS no proxy existente para essa porta. Não é necessário copiar `Dockerfile`, fontes, scripts ou Caddyfile à VPS nesse modo.
 
+## Obter a configuração da própria imagem
+
+Depois de confirmar que o workflow publicou as imagens, os arquivos de instalação podem ser extraídos da imagem. Execute dentro de uma pasta nova na VPS, usando uma tag publicada:
+
+```sh
+mkdir -p /opt/bot-devs
+cd /opt/bot-devs
+docker pull ridleyscott/dev-community:latest
+docker create --name dev-community-installer ridleyscott/dev-community:latest
+docker cp dev-community-installer:/app/install/compose.registry.yaml ./compose.registry.yaml
+docker cp dev-community-installer:/app/install/.env.registry.example ./.env.registry.example
+docker rm dev-community-installer
+cp -n .env.registry.example .env.production
+chmod 600 .env.production
+```
+
+O container temporário acima não é iniciado. Não substitua uma configuração de produção já preenchida; apenas o exemplo é extraído. Preencha `.env.production` antes de iniciar os serviços. Para imagens privadas, autentique o Docker na VPS com uma credencial de leitura antes de executar o pull. A imagem não contém tokens ou configurações privadas da produção.
+
 Para atualizar, faça backup do PostgreSQL, publique a nova versão e repita `pull` e `up`. Os volumes persistem. Nunca use `down -v` em produção. Para evitar atualização involuntária entre versões, configure `IMAGE_TAG` com o commit publicado em vez de `latest`. Configuração e emissão HTTPS permanecem responsabilidade do proxy da VPS.
 
 Fluxo baseado na [documentação oficial Docker para publicação com GitHub Actions](https://docs.docker.com/build/ci/github-actions/push-multi-registries/).

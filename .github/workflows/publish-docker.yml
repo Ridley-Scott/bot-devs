@@ -15,6 +15,14 @@ jobs:
             image: dev-community-migrate
     steps:
       - uses: actions/checkout@v4
+      - name: Check Docker Hub credential
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo '::error::Cadastre DOCKERHUB_TOKEN em Settings > Secrets and variables > Actions antes de publicar.'
+            exit 1
+          fi
       - uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME || 'ridleyscott' }}

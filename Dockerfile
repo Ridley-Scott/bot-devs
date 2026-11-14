@@ -26,6 +26,7 @@ COPY --from=build --chown=node:node /app/package.json ./package.json
 COPY --from=build --chown=node:node /app/packages ./packages
 COPY --from=build --chown=node:node /app/apps ./apps
 COPY --from=build --chown=node:node /app/scripts ./scripts
+COPY --chown=node:node compose.registry.yaml .env.registry.example /app/install/
 USER node
 EXPOSE 3000
 CMD ["node", "apps/api/dist/main.js"]
