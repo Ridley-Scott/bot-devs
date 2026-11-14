@@ -2,7 +2,7 @@
 
 Este fluxo compila no GitHub Actions e publica duas imagens no Docker Hub: aplicação e migrations. A VPS baixa as imagens e inicia os serviços; não precisa receber o código-fonte nem executar npm/build.
 
-Contas informadas: GitHub `Ridley-Scott`, Docker Hub `ridleyscott`. Nomes preparados para publicação: `ridleyscott/dev-community` e `ridleyscott/dev-community-migrate`. O código foi publicado no repositório privado [Ridley-Scott/bot-devs](https://github.com/Ridley-Scott/bot-devs). A publicação das imagens depende de cadastrar o secret `DOCKERHUB_TOKEN` nesse repositório.
+Contas informadas: GitHub `Ridley-Scott`, Docker Hub `ridleyscott`. As imagens `ridleyscott/dev-community` e `ridleyscott/dev-community-migrate` foram publicadas com sucesso. O código está no repositório privado [Ridley-Scott/bot-devs](https://github.com/Ridley-Scott/bot-devs), e o secret `DOCKERHUB_TOKEN` está cadastrado. Veja [PUBLICACAO.md](PUBLICACAO.md) para os digests confirmados e os comandos da VPS.
 
 ## Publicar uma versão
 
@@ -15,7 +15,7 @@ O workflow gera `latest` e uma tag com o commit, para permitir fixar uma versão
 
 ## Instalar na VPS
 
-A VPS precisa apenas de `compose.registry.yaml` e da configuração `.env.production`, baseada em `.env.registry.example`. Esses arquivos estão no repositório privado `Ridley-Scott/bot-devs` e podem ser baixados com acesso autenticado ao GitHub. As imagens ainda não são consideradas publicadas até o workflow concluir com sucesso no Docker Hub.
+A VPS precisa apenas de `compose.registry.yaml` e da configuração `.env.production`, baseada em `.env.registry.example`. Esses arquivos estão no repositório privado `Ridley-Scott/bot-devs` e também podem ser extraídos da própria imagem publicada, conforme os comandos abaixo.
 
 Preencha o usuário Docker Hub, credenciais Discord/banco, domínio e porta. Se as imagens forem privadas, execute `docker login` na VPS com credencial de leitura. Depois:
 
