@@ -1,0 +1,53 @@
+import { test, expect } from 'vitest';
+import { testDatabase, manager, member, config } from './database.js';
+import {
+  ChallengeService,
+  Kernel,
+  AdministrationService,
+  decodeImage,
+  type DiscordGateway,
+} from '../packages/core/src/index.js';
+test('Comunicação exige staff, respeita retry e não registra arquivos na auditoria', async () => {
+  const fixture = await testDatabase();
+  try {
+    await new ChallengeService(fixture.db).configure(manager, config, true);
+    let sent = 0;
+    const gateway = {
+      assertChannel: async () => {},
+      rest: {
+        post: async () => {
+          sent++;
+          return { id: '77777777777777777' };
+        },
+      },
+    } as unknown as DiscordGateway;
+    const service = new AdministrationService(new Kernel(fixture.db), gateway),
+      data = {
+        channelId: config.channelId,
+        content: 'Mensagem pública',
+        embed: { title: 'Olá', color: '#123456' },
+        confirm: true,
+      };
+    await expect(service.send(member, data, 'request-one')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const first = await service.send(manager, data, 'request-one'),
+      second = await service.send(manager, data, 'request-one');
+    expect(first).toEqual(second);
+    expect(sent).toBe(1);
+    await expect(service.profile(manager, { username: 'Novo nome', confirm: true })).rejects.toMatchObject({
+      code: 'BOT_OWNER_REQUIRED',
+    });
+    expect(await fixture.db.auditLog.count({ where: { action: 'communication.sent' } })).toBe(1);
+  } finally {
+    await fixture.close();
+  }
+});
+test('Upload rejeita arquivo executável e reconhece imagem PNG', () => {
+  expect(() =>
+    decodeImage({ name: 'foto.png', data: Buffer.from('<script>alert(1)</script>').toString('base64') }),
+  ).toThrow();
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf1cAAAAASUVORK5CYII=',
+    'base64',
+  );
+  expect(decodeImage({ name: 'foto.png', data: png.toString('base64') }).mime).toBe('image/png');
+});

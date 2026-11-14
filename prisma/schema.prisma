@@ -1,0 +1,250 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ChallengeStatus {
+  DRAFT
+  SCHEDULED
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum SubmissionStatus {
+  INCORRECT
+  PENDING_REVIEW
+  ACCEPTED
+  REJECTED
+}
+
+model Guild {
+  id         String   @id
+  config     Json
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  members    Member[]
+  challenges Challenge[]
+  audits     AuditLog[]
+  events     OutboxEvent[]
+  records    DomainRecord[]
+  accounts   Account[]
+  ledger     LedgerEntry[]
+  @@map("guilds")
+}
+
+// Typed aggregates for modules 02–12. Natural key and guild isolation are enforced in SQL.
+model DomainRecord {
+  id        String @id @default(uuid())
+  guildId   String @map("guild_id")
+  kind      String
+  key       String
+  userId    String? @map("user_id")
+  status    String @default("ACTIVE")
+  score     Int @default(0)
+  data      Json
+  expiresAt DateTime? @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Restrict)
+  @@unique([guildId, kind, key])
+  @@index([guildId, kind, userId, status])
+  @@index([guildId, kind, score])
+  @@index([kind, status, expiresAt])
+  @@map("domain_records")
+}
+
+model Account {
+  guildId   String @map("guild_id")
+  userId    String @map("user_id")
+  coins     Int @default(0)
+  xp        Int @default(0)
+  mmr       Int @default(1000)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Restrict)
+  @@id([guildId, userId])
+  @@index([guildId, xp])
+  @@index([guildId, mmr])
+  @@map("accounts")
+}
+
+model LedgerEntry {
+  id        String @id @default(uuid())
+  guildId   String @map("guild_id")
+  userId    String @map("user_id")
+  key       String
+  metric    String
+  amount    Int
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Restrict)
+  @@unique([guildId, key])
+  @@index([guildId, userId, metric, createdAt])
+  @@map("ledger_entries")
+}
+
+model OAuthSession {
+  id        String @id
+  userId    String @map("user_id")
+  csrf      String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([expiresAt])
+  @@map("oauth_sessions")
+}
+
+model Member {
+  guildId   String @map("guild_id")
+  userId    String @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  attempts  ChallengeAttempt[]
+  @@id([guildId, userId])
+  @@map("members")
+}
+
+model Challenge {
+  id           String @id @default(uuid())
+  guildId      String @map("guild_id")
+  creatorId    String @map("creator_id")
+  title        String
+  statement    String
+  category     String
+  language     String
+  difficulty   String
+  period       String
+  mode         String
+  options      Json
+  answer       String?
+  solution     String
+  examples     Json
+  hints        Json
+  reward       Int
+  status       ChallengeStatus @default(DRAFT)
+  publishAt    DateTime? @map("publish_at")
+  closesAt     DateTime @map("closes_at")
+  openedAt     DateTime? @map("opened_at")
+  closedAt     DateTime? @map("closed_at")
+  policy       Json?
+  channelId    String? @map("channel_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  guild        Guild @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  tests        ChallengeTest[]
+  attempts     ChallengeAttempt[]
+  submissions  ChallengeSubmission[]
+  grants       RewardGrant[]
+  @@unique([guildId, id])
+  @@index([guildId, status, period, language])
+  @@index([status, publishAt, closesAt])
+  @@map("challenges")
+}
+
+model ChallengeTest {
+  id          String @id @default(uuid())
+  guildId     String @map("guild_id")
+  challengeId String @map("challenge_id")
+  input       String
+  expected    String
+  isPrivate   Boolean @default(true) @map("is_private")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  challenge   Challenge @relation(fields: [guildId, challengeId], references: [guildId, id], onDelete: Cascade)
+  @@index([guildId, challengeId])
+  @@map("challenge_tests")
+}
+
+model ChallengeAttempt {
+  guildId     String @map("guild_id")
+  challengeId String @map("challenge_id")
+  userId      String @map("user_id")
+  count       Int @default(0)
+  hintsUsed   Int @default(0) @map("hints_used")
+  lastSentAt  DateTime? @map("last_sent_at")
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  challenge   Challenge @relation(fields: [guildId, challengeId], references: [guildId, id], onDelete: Cascade)
+  member      Member @relation(fields: [guildId, userId], references: [guildId, userId], onDelete: Cascade)
+  @@id([guildId, challengeId, userId])
+  @@index([guildId, userId])
+  @@map("challenge_attempts")
+}
+
+model ChallengeSubmission {
+  id          String @id @default(uuid())
+  guildId     String @map("guild_id")
+  challengeId String @map("challenge_id")
+  userId      String @map("user_id")
+  requestId   String @map("request_id")
+  content     String
+  contentHash String @map("content_hash")
+  status      SubmissionStatus
+  points      Int
+  flags       Json
+  reviewerId  String? @map("reviewer_id")
+  reviewNote  String? @map("review_note")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  challenge   Challenge @relation(fields: [guildId, challengeId], references: [guildId, id], onDelete: Cascade)
+  @@unique([guildId, requestId])
+  @@index([guildId, userId, createdAt])
+  @@index([guildId, challengeId, status])
+  @@index([guildId, challengeId, contentHash])
+  @@map("challenge_submissions")
+}
+
+model RewardGrant {
+  id          String @id @default(uuid())
+  guildId     String @map("guild_id")
+  challengeId String @map("challenge_id")
+  userId      String @map("user_id")
+  points      Int
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  challenge   Challenge @relation(fields: [guildId, challengeId], references: [guildId, id], onDelete: Restrict)
+  @@unique([guildId, challengeId, userId])
+  @@index([guildId, userId])
+  @@map("reward_grants")
+}
+
+model AuditLog {
+  id        String @id @default(uuid())
+  guildId   String @map("guild_id")
+  actorId   String @map("actor_id")
+  action    String
+  targetId  String @map("target_id")
+  before    Json?
+  after     Json?
+  result    String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  guild     Guild @relation(fields: [guildId], references: [id], onDelete: Restrict)
+  @@index([guildId, createdAt])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id             String @id @default(uuid())
+  guildId        String @map("guild_id")
+  actorId        String @map("actor_id")
+  type           String
+  version        Int @default(1)
+  payload        Json
+  idempotencyKey String @unique @map("idempotency_key")
+  deliveredAt    DateTime? @map("delivered_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  guild          Guild @relation(fields: [guildId], references: [id], onDelete: Restrict)
+  @@index([deliveredAt, createdAt])
+  @@index([guildId, type])
+  @@map("outbox_events")
+}

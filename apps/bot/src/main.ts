@@ -1,0 +1,60 @@
+import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, requiredEnv } from '@dev/core';
+import { handleChallenge } from './handler.js';
+import { handleCommunity } from './community-handler.js';
+
+const db = database();
+const service = new ChallengeService(db);
+const router = new CommunityRouter(new Kernel(db), new DiscordGateway(requiredEnv('DISCORD_TOKEN'), db));
+const messagesEnabled = process.env.ENABLE_MESSAGE_CONTENT === 'true';
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    ...(messagesEnabled
+      ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMembers]
+      : []),
+  ],
+  allowedMentions: { parse: [] },
+});
+client.once(Events.ClientReady, () => console.log('Bot conectado.'));
+client.on(Events.InteractionCreate, (i) => {
+  if (i.isChatInputCommand() && i.commandName === 'desafio')
+    void handleChallenge(i, service).catch(() => console.error('interaction_failed'));
+  else if (i.isChatInputCommand())
+    void handleCommunity(i, router).catch(() => console.error('interaction_failed'));
+});
+client.on(Events.MessageCreate, async (message) => {
+  if (!message.guildId || message.author.bot || !messagesEnabled) return;
+  try {
+    const a = await router.discord.actor(message.guildId, message.author.id);
+    const result = await router.moderation.message(a, {
+      channelId: message.channelId,
+      messageId: message.id,
+      content: message.content,
+      mentions: message.mentions.users.size + message.mentions.roles.size,
+    });
+    if (!result?.reasons.length)
+      await router.levels.message(a, message.channelId, message.content, message.id);
+  } catch {
+    console.warn('message_processing_failed');
+  }
+});
+client.on(Events.GuildMemberAdd, async (member) => {
+  try {
+    await router.moderation.joined({
+      guildId: member.guild.id,
+      userId: member.id,
+      roles: [...member.roles.cache.keys()],
+      manager: false,
+    });
+  } catch {
+    console.warn('join_processing_failed');
+  }
+});
+client.on(Events.Error, () => console.error('discord_connection_error'));
+for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  process.once(signal, async () => {
+    client.destroy();
+    await db.$disconnect();
+  });
+await client.login(requiredEnv('DISCORD_TOKEN'));

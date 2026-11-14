@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101411" />
+    <title>Dev Community · Central de controle</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="dashboard.js"></script>
+  </head>
+  <body>
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="/"
+        ><span class="brand-mark">d<span>_</span></span
+        ><span>dev community<small>CONTROL CENTER</small></span></a
+      >
+      <div class="workspace">
+        <span class="server-avatar">DC</span>
+        <div>
+          <label for="guild">SEU SERVIDOR</label
+          ><select id="guild">
+            <option>Conecte seu Discord</option>
+          </select>
+        </div>
+      </div>
+      <nav id="nav" aria-label="Navegação principal"></nav>
+      <div class="sidebar-bottom">
+        <span class="status-dot"></span><span id="connection">Aguardando conexão</span
+        ><span class="version">v0.1</span>
+      </div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <button class="icon-button mobile-menu" id="menu" aria-label="Abrir menu">☰</button>
+        <div>
+          <span class="breadcrumb">Workspace</span><span class="slash">/</span
+          ><span id="crumb">Visão geral</span>
+        </div>
+        <div class="top-actions">
+          <span class="environment" id="environment">LOCAL</span
+          ><button id="login" class="button small">Conectar Discord <span>↗</span></button
+          ><button class="avatar hidden" id="logout" title="Sair da conta">DC</button>
+        </div>
+      </header>
+      <div class="content">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">FEITO PARA QUEM CONSTRÓI</div>
+            <h1 id="title">Sua comunidade,<br /><span>em movimento.</span></h1>
+            <p id="subtitle">Um lugar para acompanhar pessoas, desafios e novas ideias.</p>
+          </div>
+          <button id="primary" class="button accent">＋ Criar desafio</button>
+        </div>
+        <div id="demo-notice" class="notice hidden">
+          Demonstração · os dados abaixo são ilustrativos. As alterações estão desativadas.<button
+            id="exit-demo"
+          >
+            Sair da demonstração ↗
+          </button>
+        </div>
+        <section id="welcome" class="welcome">
+          <div>
+            <span class="eyebrow">COMECE POR AQUI</span>
+            <h2>O próximo nível da sua comunidade.</h2>
+            <p>Conecte sua conta Discord para escolher um servidor e acompanhar tudo em tempo real.</p>
+            <div class="welcome-actions">
+              <button class="button accent" id="connect">Conectar Discord ↗</button
+              ><button class="button ghost" id="demo">Explorar demonstração</button>
+            </div>
+          </div>
+          <div class="terminal" aria-hidden="true">
+            <div class="terminal-top"><i></i><i></i><i></i><span>community.ts</span></div>
+            <div class="terminal-code">
+              <span class="muted">// boas ideias começam juntas</span><br /><span class="purple">const</span>
+              community = {<br />&nbsp; people: <span class="green">"curiosas"</span>,<br />&nbsp; challenges:
+              <span class="green">"todos os dias"</span>,<br />&nbsp; growth:
+              <span class="green">Infinity</span><br />};<br /><br /><span class="green">▸</span> await
+              community.<span class="green">build</span>();<br /><span class="muted"
+                >&nbsp;Pronto para o próximo commit.</span
+              >
+            </div>
+          </div>
+        </section>
+        <section id="overview">
+          <div class="metrics" id="metrics"></div>
+          <div class="overview-grid">
+            <section class="panel activity">
+              <div class="panel-title">
+                <div>
+                  <h2>Ritmo da comunidade</h2>
+                  <p>Submissões de desafios nos últimos 7 dias</p>
+                </div>
+                <span class="subtle-chip">7 DIAS</span>
+              </div>
+              <div class="chart" id="chart"></div>
+              <div class="chart-footer">
+                <span><i class="legend-dot"></i>Submissões</span
+                ><span id="chart-caption">Conecte um servidor para acompanhar a atividade.</span>
+              </div>
+            </section>
+            <section class="panel quickstart">
+              <div class="panel-title">
+                <div>
+                  <h2>Próximos passos</h2>
+                  <p>Prepare o espaço para sua comunidade.</p>
+                </div>
+                <span class="spark">↗</span>
+              </div>
+              <button data-goto="settings">
+                <span class="step">01</span>
+                <div><strong>Configure seu servidor</strong><small>Canais, horários e permissões</small></div>
+                <span>↗</span></button
+              ><button data-goto="challenges">
+                <span class="step">02</span>
+                <div>
+                  <strong>Publique um desafio</strong><small>Uma nova oportunidade de aprender</small>
+                </div>
+                <span>↗</span></button
+              ><button data-goto="events">
+                <span class="step">03</span>
+                <div><strong>Reúna a comunidade</strong><small>Quizzes, workshops e code sprints</small></div>
+                <span>↗</span>
+              </button>
+              <div class="quick-note">Pequenos passos. Grandes conexões.</div>
+            </section>
+          </div>
+        </section>
+        <section class="panel records" id="records">
+          <div class="panel-title">
+            <div>
+              <h2 id="table-title">Desafios em destaque</h2>
+              <p id="table-subtitle">O que está acontecendo no seu servidor.</p>
+            </div>
+            <div class="table-tools">
+              <input
+                id="search"
+                type="search"
+                placeholder="Buscar registros..."
+                aria-label="Buscar registros"
+              /><button id="refresh" class="icon-button" aria-label="Atualizar">↻</button
+              ><button id="export" class="button small ghost">Exportar CSV ↓</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead id="table-head"></thead>
+              <tbody id="table-body"></tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <span id="row-count">Nenhum registro</span><span id="updated">Aguardando conexão</span>
+          </div>
+        </section>
+        <section class="panel settings hidden" id="settings">
+          <div class="panel-title">
+            <div>
+              <h2>Configurações do servidor</h2>
+              <p>Revise os valores antes de confirmar. Toda alteração fica na auditoria.</p>
+            </div>
+          </div>
+          <form id="settings-form">
+            <label
+              >Módulo<select id="settings-module">
+                <option value="base">Geral e desafios</option>
+                <option value="levels">XP e níveis</option>
+                <option value="questions">Central de dúvidas</option>
+                <option value="ai">Assistente de IA</option>
+                <option value="moderation">Moderação</option>
+                <option value="tickets">Tickets</option>
+                <option value="reputation">Reputação</option>
+              </select></label
+            ><label
+              >Configuração JSON<textarea
+                id="settings-json"
+                rows="16"
+                spellcheck="false"
+                required
+              ></textarea></label
+            ><label class="checkbox"
+              ><input id="settings-confirm" type="checkbox" required />Revisei as alterações e confirmo a
+              aplicação neste servidor.</label
+            ><button class="button accent" type="submit">Salvar configurações</button>
+          </form>
+        </section>
+        <section class="panel settings hidden" id="communications-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Enviar pelo bot</h2>
+              <p>Mensagens, embeds e imagens no canal escolhido. Menções automáticas são bloqueadas.</p>
+            </div>
+          </div>
+          <form id="communications-form">
+            <label>ID do canal<input name="channelId" pattern="[0-9]{17,20}" required /></label
+            ><label>Mensagem<textarea name="content" rows="3" maxlength="2000"></textarea></label>
+            <div class="form-grid">
+              <label>Título do embed<input name="title" maxlength="256" /></label
+              ><label>Cor<input name="color" type="color" value="#c2f970" /></label>
+            </div>
+            <label>Descrição do embed<textarea name="description" rows="4" maxlength="4096"></textarea></label
+            ><label>Imagem do embed por URL HTTPS<input name="image" type="url" /></label
+            ><label
+              >Enviar imagens como anexos (até 8 MB no total)<input
+                id="message-images"
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                multiple /></label
+            ><label class="checkbox"
+              ><input type="checkbox" required />Confirmo a publicação no canal informado.</label
+            ><button class="button accent">Publicar mensagem</button>
+          </form>
+        </section>
+        <section class="panel settings hidden" id="identity-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Identidade do bot</h2>
+              <p>O apelido vale para este servidor. Nome e foto globais exigem BOT_OWNER_IDS.</p>
+            </div>
+          </div>
+          <form id="identity-form">
+            <label>Apelido neste servidor<input name="nickname" maxlength="32" /></label
+            ><label>Nome global (opcional)<input name="username" minlength="2" maxlength="32" /></label
+            ><label
+              >Nova foto<input
+                id="bot-avatar"
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp" /></label
+            ><label class="checkbox"><input name="removeAvatar" type="checkbox" />Remover foto global</label
+            ><label class="checkbox"
+              ><input type="checkbox" required />Confirmo a alteração da identidade.</label
+            ><button class="button accent">Atualizar bot</button>
+          </form>
+        </section>
+        <section class="panel settings hidden" id="staff-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Equipe e permissões</h2>
+              <p>
+                Delegue funções usando cargos Discord. Quem não tem um cargo autorizado permanece membro
+                comum.
+              </p>
+            </div>
+          </div>
+          <form id="staff-form">
+            <label
+              >IDs dos cargos de comunicação, separados por vírgula<input
+                name="communicationsRoleIds" /></label
+            ><label>IDs dos cargos de gestão de cargos cosméticos<input name="roleManagerRoleIds" /></label
+            ><label>IDs dos cargos de moderação interna<input name="moderatorRoleIds" /></label
+            ><label class="checkbox"
+              ><input type="checkbox" required />Confirmo as permissões da equipe.</label
+            ><button class="button accent">Salvar equipe</button
+            ><button type="button" class="button ghost" id="staff-members">
+              Consultar membros e funções
+            </button>
+            <pre id="staff-members-result"></pre>
+          </form>
+        </section>
+        <section class="panel settings hidden" id="roles-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Gerenciar cargos</h2>
+              <p>Alterações respeitam hierarquia. Cargos administrativos ficam protegidos.</p>
+            </div>
+            <button class="button ghost" id="load-roles">Consultar cargos</button>
+          </div>
+          <form id="roles-form">
+            <label
+              >Ação<select name="action">
+                <option value="criar">Criar cargo cosmético</option>
+                <option value="editar">Editar cargo</option>
+                <option value="adicionar">Adicionar a membro</option>
+                <option value="remover">Remover de membro</option>
+                <option value="excluir">Excluir cargo</option>
+              </select></label
+            >
+            <div class="form-grid">
+              <label>ID do cargo<input name="roleId" pattern="[0-9]{17,20}" /></label
+              ><label>ID do membro<input name="userId" pattern="[0-9]{17,20}" /></label
+              ><label>Nome<input name="name" maxlength="100" /></label
+              ><label>Cor<input name="color" type="color" value="#c2f970" /></label>
+            </div>
+            <label class="checkbox"><input type="checkbox" required />Confirmo a alteração do cargo.</label
+            ><button class="button accent">Aplicar alteração</button>
+            <pre id="roles-result"></pre>
+          </form>
+        </section>
+        <footer>
+          <span><b>dev community</b> · Crescer é melhor em comunidade.</span
+          ><span>12 módulos. Um só lugar.</span>
+        </footer>
+      </div>
+    </main>
+    <dialog id="challenge-dialog">
+      <form id="challenge-form">
+        <div class="dialog-header">
+          <div>
+            <span class="eyebrow">NOVO DESAFIO</span>
+            <h2>Uma ideia. Várias soluções.</h2>
+          </div>
+          <button type="button" class="icon-button" id="close-dialog" aria-label="Fechar">×</button>
+        </div>
+        <label
+          >Título<input
+            name="title"
+            minlength="3"
+            maxlength="100"
+            placeholder="Ex.: Uma função, duas soluções"
+            required /></label
+        ><label
+          >Enunciado<textarea name="statement" minlength="10" maxlength="3000" rows="3" required></textarea>
+        </label>
+        <div class="form-grid">
+          <label>Linguagem<input name="language" value="typescript" required /></label
+          ><label>Categoria<input name="category" value="Lógica" required /></label
+          ><label
+            >Frequência<select name="period">
+              <option value="DAILY">Diário</option>
+              <option value="WEEKLY">Semanal</option>
+            </select></label
+          ><label
+            >Dificuldade<select name="difficulty">
+              <option value="FACIL">Fácil</option>
+              <option value="MEDIO">Médio</option>
+              <option value="DIFICIL">Difícil</option>
+            </select></label
+          ><label
+            >Recompensa<input name="reward" type="number" min="0" max="10000" value="100" required /></label
+          ><label>Encerramento<input name="closesAt" type="datetime-local" required /></label>
+        </div>
+        <label
+          >Alternativas do quiz <small>Uma por linha, de 2 a 10 alternativas</small
+          ><textarea name="options" rows="3" required></textarea></label
+        ><label
+          >Número da alternativa correta<input
+            name="answer"
+            type="number"
+            min="1"
+            max="10"
+            value="1"
+            required /></label
+        ><label>Explicação da solução<textarea name="solution" rows="2" required></textarea></label>
+        <div class="dialog-footer">
+          <p>Será salvo como rascunho. Publique pelo comando /desafio publicar.</p>
+          <button class="button accent" type="submit">Criar rascunho ↗</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

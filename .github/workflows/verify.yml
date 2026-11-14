@@ -1,0 +1,12 @@
+name: Verify
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test with PostgreSQL and Redis
+        run: docker compose -f compose.test.yaml up --build --abort-on-container-exit --exit-code-from test
+      - name: Stop test services
+        if: always()
+        run: docker compose -f compose.test.yaml down -v

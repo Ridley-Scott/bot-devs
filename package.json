@@ -1,0 +1,58 @@
+{
+  "name": "dev-community-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24.17.0 <25"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "check": "prisma validate && tsc -b && vitest run",
+    "test": "vitest run",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:dev": "prisma migrate dev",
+    "db:verify": "node scripts/verify-migrations.mjs",
+    "preview": "node scripts/preview.mjs",
+    "format": "prettier --write \"{apps,packages,tests,scripts}/**/*.{ts,js,mjs,css,html}\"",
+    "commands:register": "tsx apps/bot/src/register.ts",
+    "dev:bot": "tsx watch apps/bot/src/main.ts",
+    "dev:api": "tsx watch apps/api/src/main.ts",
+    "dev:worker": "tsx watch apps/worker/src/main.ts",
+    "start:bot": "node apps/bot/dist/main.js",
+    "start:api": "node apps/api/dist/main.js",
+    "start:worker": "node apps/worker/dist/main.js"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.5",
+    "@fastify/rate-limit": "^11.2.2",
+    "@prisma/client": "6.19.0",
+    "bullmq": "5.81.5",
+    "discord.js": "14.28.1",
+    "dotenv": "^17.2.3",
+    "fastify": "5.12.8",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
+    "@electric-sql/pglite-socket": "0.2.19",
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.1",
+    "prisma": "6.19.0",
+    "tsx": "^4.20.6",
+    "typescript": "~5.9.3",
+    "vitest": "5.1.0",
+    "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "effect": "^3.20.0",
+    "deepmerge-ts": "^8.0.0"
+  }
+}

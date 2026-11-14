@@ -1,0 +1,660 @@
+const $ = (id) => document.getElementById(id);
+const pages = [
+  ['overview', 'Visão geral', '◫', 'WORKSPACE'],
+  ['members', 'Membros', '♧'],
+  ['challenges', 'Desafios', '⌘', 'COMUNIDADE'],
+  ['battles', 'Duelos e torneios', '⚔'],
+  ['levels', 'XP e níveis', '↗'],
+  ['squads', 'Squads', '◇'],
+  ['economy', 'Economia e loja', '◉'],
+  ['achievements', 'Conquistas', '☆'],
+  ['reputation', 'Reputação', '♡'],
+  ['events', 'Eventos e quizzes', '▦'],
+  ['questions', 'Central de dúvidas', '?'],
+  ['ai', 'Assistente de IA', '✧', 'ADMINISTRAÇÃO'],
+  ['moderation', 'Moderação', '⬡'],
+  ['tickets', 'Tickets', '▤'],
+  ['communications', 'Mensagens e embeds', '✉'],
+  ['identity', 'Identidade do bot', '◐'],
+  ['staff', 'Equipe e staff', '♧'],
+  ['roles', 'Gerenciar cargos', '⚑'],
+  ['audit', 'Auditoria', '≡'],
+  ['settings', 'Configurações', '⚙'],
+];
+let page = 'overview',
+  guildId = '',
+  csrf = '',
+  authenticated = false,
+  demo = new URLSearchParams(location.search).has('demo'),
+  rows = [],
+  settings = { base: {}, modules: [] },
+  toastTimer;
+const fmt = new Intl.NumberFormat('pt-BR');
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 6500);
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...options.headers },
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error ?? 'Não foi possível carregar.');
+  return data;
+}
+for (const [id, label, icon, section] of pages) {
+  if (section) {
+    const title = document.createElement('div');
+    title.className = 'nav-label';
+    title.textContent = section;
+    $('nav').append(title);
+  }
+  const button = document.createElement('button');
+  button.className = 'nav-item';
+  button.dataset.page = id;
+  const symbol = document.createElement('span');
+  symbol.className = 'nav-icon';
+  symbol.textContent = icon;
+  const text = document.createElement('span');
+  text.textContent = label;
+  button.append(symbol, text);
+  button.onclick = () => navigate(id);
+  $('nav').append(button);
+}
+const demoChallenges = [
+  {
+    id: 'demo-1',
+    title: 'Encontre o primeiro valor único',
+    language: 'typescript',
+    difficulty: 'MEDIO',
+    period: 'DAILY',
+    status: 'OPEN',
+    reward: 120,
+  },
+  {
+    id: 'demo-2',
+    title: 'Uma API, infinitas possibilidades',
+    language: 'python',
+    difficulty: 'DIFICIL',
+    period: 'WEEKLY',
+    status: 'OPEN',
+    reward: 350,
+  },
+  {
+    id: 'demo-3',
+    title: 'O bug que ninguém viu',
+    language: 'javascript',
+    difficulty: 'FACIL',
+    period: 'DAILY',
+    status: 'SCHEDULED',
+    reward: 80,
+  },
+  {
+    id: 'demo-4',
+    title: 'Ordenação sem atalhos',
+    language: 'rust',
+    difficulty: 'MEDIO',
+    period: 'DAILY',
+    status: 'CLOSED',
+    reward: 150,
+  },
+];
+const demoNames = {
+  members: ['dev_ana', 'code.lucas', 'marina.ts'],
+  battles: ['Duelo TypeScript · rodada 2', 'Torneio de novembro'],
+  levels: ['TypeScript enthusiast', 'Backend builder'],
+  squads: ['Byte Builders', 'Null Pointers', 'Code Collective'],
+  economy: ['Título: Clean Coder', 'Moldura: Terminal', 'Cargo: Verde Linux'],
+  achievements: ['Primeiro commit', 'Mestre dos desafios', 'Sempre por perto'],
+  reputation: ['Mentoria em TypeScript', 'Solução aceita em Python'],
+  events: ['Quiz de JavaScript', 'Workshop: APIs do zero', 'Code Sprint semanal'],
+  questions: ['Como tipar esta função genérica?', 'Erro ao conectar no PostgreSQL'],
+  ai: ['Tutoria: conceitos de recursão', 'Revisão educativa de código'],
+  moderation: ['Advertência revisada', 'Regra de flood ativada'],
+  tickets: ['Atendimento #001', 'Atendimento #002'],
+  audit: ['guild.configured', 'challenge.created', 'reward.granted'],
+};
+function demoRows() {
+  if (page === 'overview' || page === 'challenges') return demoChallenges;
+  if (page === 'members')
+    return demoNames.members.map((userId, i) => ({
+      userId,
+      xp: 2450 - i * 650,
+      coins: 420 - i * 100,
+      mmr: 1120 - i * 30,
+    }));
+  if (page === 'audit')
+    return demoNames.audit.map((action, i) => ({
+      action,
+      actorId: 'admin_demo',
+      result: 'SUCCESS',
+      createdAt: new Date(Date.now() - i * 3600000).toISOString(),
+    }));
+  return (demoNames[page] ?? []).map((name, i) => ({
+    id: `demo-${i}`,
+    name,
+    type: page,
+    status: i === 1 ? 'PENDING' : 'ACTIVE',
+    score: i * 40,
+    createdAt: new Date().toISOString(),
+  }));
+}
+const statusLabels = {
+  OPEN: 'Em andamento',
+  SCHEDULED: 'Agendado',
+  CLOSED: 'Encerrado',
+  DRAFT: 'Rascunho',
+  ACTIVE: 'Ativo',
+  PENDING: 'Pendente',
+  SUCCESS: 'Concluído',
+  APPLIED: 'Aplicado',
+  FINISHED: 'Finalizado',
+  CANCELLED: 'Cancelado',
+  VALID: 'Válido',
+  COMPLETED: 'Concluído',
+  UNLOCKED: 'Desbloqueado',
+  REGISTRATION: 'Inscrições abertas',
+  INVITED: 'Aguardando aceite',
+};
+function cell(text, className) {
+  const td = document.createElement('td');
+  if (className) {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    td.append(span);
+  } else td.textContent = text;
+  return td;
+}
+function renderTable() {
+  const filtered = rows.filter((r) =>
+    JSON.stringify(r).toLowerCase().includes($('search').value.toLowerCase()),
+  );
+  $('table-head').replaceChildren();
+  $('table-body').replaceChildren();
+  let cols;
+  if (page === 'overview' || page === 'challenges')
+    cols = [
+      ['title', 'Desafio'],
+      ['language', 'Tecnologia'],
+      ['period', 'Frequência'],
+      ['status', 'Status'],
+      ['reward', 'Recompensa'],
+    ];
+  else if (page === 'members')
+    cols = [
+      ['userId', 'Membro'],
+      ['xp', 'XP'],
+      ['coins', 'DevCoins'],
+      ['mmr', 'MMR'],
+    ];
+  else if (page === 'audit')
+    cols = [
+      ['action', 'Ação'],
+      ['actorId', 'Autor'],
+      ['result', 'Resultado'],
+      ['createdAt', 'Data'],
+    ];
+  else
+    cols = [
+      ['name', 'Registro'],
+      ['type', 'Tipo'],
+      ['status', 'Status'],
+      ['score', 'Pontos'],
+      ['createdAt', 'Criado em'],
+    ];
+  const head = document.createElement('tr');
+  for (const [, label] of cols) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    head.append(th);
+  }
+  $('table-head').append(head);
+  for (const row of filtered) {
+    const tr = document.createElement('tr');
+    for (const [key] of cols) {
+      let value = row[key] ?? '—';
+      let klass = '';
+      if (key === 'status' || key === 'result') {
+        value = statusLabels[value] ?? value;
+        klass =
+          'badge' +
+          (['CLOSED', 'DRAFT', 'CANCELLED'].includes(row[key])
+            ? ' dim'
+            : ['PENDING', 'SCHEDULED', 'INVITED'].includes(row[key])
+              ? ' warn'
+              : '');
+      }
+      if (key === 'language') klass = 'tag';
+      if (key === 'period') value = value === 'DAILY' ? 'Diário' : 'Semanal';
+      if (key === 'reward') value = `${fmt.format(value)} pts`;
+      if (key === 'createdAt' && value !== '—')
+        value = new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+      tr.append(cell(String(value), klass));
+    }
+    $('table-body').append(tr);
+  }
+  if (!filtered.length) {
+    const tr = document.createElement('tr'),
+      td = cell(
+        authenticated || demo ? 'Nenhum registro encontrado.' : 'Conecte seu servidor para ver os registros.',
+        '',
+      );
+    td.className = 'empty';
+    td.colSpan = cols.length;
+    tr.append(td);
+    $('table-body').append(tr);
+  }
+  $('row-count').textContent = `${filtered.length} registro${filtered.length === 1 ? '' : 's'}`;
+}
+function renderMetrics(data) {
+  $('metrics').replaceChildren();
+  for (const [label, value, icon, note] of [
+    ['Membros ativos', data?.members, '♧', 'Pessoas construindo juntas'],
+    ['Desafios abertos', data?.activeChallenges, '⌘', 'Prontos para novas soluções'],
+    ['Desafios criados', data?.challenges, '↗', 'Aprendizado em cada tentativa'],
+    ['DevCoins em circulação', data?.totalCoins, '◉', 'Recompensas da comunidade'],
+  ]) {
+    const card = document.createElement('div');
+    card.className = 'metric';
+    const top = document.createElement('div');
+    top.className = 'metric-top';
+    top.append(document.createTextNode(label));
+    const symbol = document.createElement('span');
+    symbol.className = 'metric-icon';
+    symbol.textContent = icon;
+    top.append(symbol);
+    const v = document.createElement('div');
+    v.className = 'metric-value';
+    v.textContent = value == null ? '—' : fmt.format(value);
+    const n = document.createElement('div');
+    n.className = 'metric-note';
+    n.textContent = note;
+    card.append(top, v, n);
+    $('metrics').append(card);
+  }
+  const activity = demo
+    ? [12, 20, 16, 29, 24, 38, 32]
+    : (data?.activity?.map((d) => d.count) ?? [0, 0, 0, 0, 0, 0, 0]);
+  const max = Math.max(...activity, 1);
+  $('chart').replaceChildren();
+  activity.forEach((value, i) => {
+    const col = document.createElement('div');
+    col.className = 'bar-col';
+    const count = document.createElement('div');
+    count.className = 'bar-value';
+    count.textContent = value || '';
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.style.height = `${Math.max(1, (value / max) * 125)}px`;
+    const label = document.createElement('div');
+    label.className = 'bar-label';
+    const day = new Date();
+    day.setDate(day.getDate() - 6 + i);
+    label.textContent = day.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+    col.append(count, bar, label);
+    $('chart').append(col);
+  });
+  $('chart-caption').textContent = demo
+    ? '171 submissões nesta semana'
+    : data?.updatedAt
+      ? 'Atividade registrada no servidor'
+      : 'Aguardando dados do servidor';
+}
+async function navigate(next) {
+  page = next;
+  $('sidebar').classList.remove('open');
+  $('search').value = '';
+  document
+    .querySelectorAll('.nav-item')
+    .forEach((b) => b.classList.toggle('active', b.dataset.page === page));
+  const label = pages.find((p) => p[0] === page)[1];
+  $('crumb').textContent = label;
+  $('title').replaceChildren();
+  if (page === 'overview') {
+    $('title').append('Sua comunidade,', document.createElement('br'));
+    const span = document.createElement('span');
+    span.textContent = 'em movimento.';
+    $('title').append(span);
+  } else $('title').textContent = label;
+  $('subtitle').textContent =
+    page === 'overview'
+      ? 'Um lugar para acompanhar pessoas, desafios e novas ideias.'
+      : `Acompanhe e gerencie ${label.toLowerCase()} da sua comunidade.`;
+  $('overview').classList.toggle('hidden', page !== 'overview');
+  $('welcome').classList.toggle('hidden', authenticated || demo || page !== 'overview');
+  $('settings').classList.toggle('hidden', page !== 'settings');
+  const customPages = ['communications', 'identity', 'staff', 'roles'];
+  $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
+  for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
+  if (customPages.includes(page)) {
+    if (page === 'staff' && authenticated && guildId && !demo) {
+      try {
+        const cfg = await api(`/api/guilds/${guildId}/staff`);
+        for (const key of ['communicationsRoleIds', 'roleManagerRoleIds', 'moderatorRoleIds'])
+          $('staff-form').elements.namedItem(key).value = (cfg[key] ?? []).join(', ');
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+    return;
+  }
+  $('primary').classList.toggle('hidden', !['overview', 'challenges'].includes(page));
+  $('table-title').textContent = page === 'overview' ? 'Desafios em destaque' : label;
+  $('table-subtitle').textContent =
+    page === 'audit'
+      ? 'Ações registradas com autor, data e resultado.'
+      : 'O que está acontecendo no seu servidor.';
+  try {
+    if (demo) {
+      rows = demoRows();
+      renderMetrics({ members: 128, activeChallenges: 2, challenges: 18, totalCoins: 12480 });
+      if (page === 'settings') {
+        settings = {
+          base: {
+            channelId: '12345678901234567',
+            timezone: 'America/Sao_Paulo',
+            dailyTime: '09:00',
+            maxAttempts: 3,
+            hintPenalty: 10,
+          },
+          modules: [],
+        };
+        showSettings();
+      }
+    } else if (authenticated && guildId) {
+      if (page === 'overview') {
+        const data = await api(`/api/guilds/${guildId}/analytics`);
+        renderMetrics(data);
+      }
+      if (page === 'settings') {
+        settings = await api(`/api/guilds/${guildId}/settings`);
+        showSettings();
+      } else {
+        const endpoint =
+          page === 'overview'
+            ? 'challenges'
+            : page === 'audit'
+              ? 'audit-logs'
+              : ['members', 'challenges'].includes(page)
+                ? page
+                : `modules/${page}`;
+        rows = await api(`/api/guilds/${guildId}/${endpoint}`);
+      }
+    } else {
+      rows = [];
+      renderMetrics(null);
+      if (page === 'settings') {
+        $('settings-json').value = '{}';
+      }
+    }
+    $('updated').textContent = demo
+      ? 'Dados ilustrativos'
+      : authenticated
+        ? `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+        : 'Aguardando conexão';
+    renderTable();
+  } catch (error) {
+    rows = [];
+    renderTable();
+    toast(error.message);
+  }
+}
+function showSettings() {
+  const module = $('settings-module').value;
+  $('settings-json').value = JSON.stringify(
+    module === 'base' ? settings.base : (settings.modules.find((m) => m.key === module)?.data ?? {}),
+    null,
+    2,
+  );
+  $('settings-confirm').checked = false;
+}
+async function login() {
+  try {
+    const result = await api('/auth/discord', { method: 'POST', body: '{}' });
+    location.assign(result.url);
+  } catch (error) {
+    toast(error.message);
+  }
+}
+$('login').onclick = login;
+$('connect').onclick = login;
+$('demo').onclick = () => location.assign('/?demo=1');
+$('exit-demo').onclick = () => location.assign('/');
+$('menu').onclick = () => $('sidebar').classList.toggle('open');
+$('search').oninput = renderTable;
+$('refresh').onclick = () => navigate(page);
+$('guild').onchange = () => {
+  guildId = $('guild').value;
+  navigate(page);
+};
+$('settings-module').onchange = showSettings;
+document.querySelectorAll('[data-goto]').forEach((b) => (b.onclick = () => navigate(b.dataset.goto)));
+$('primary').onclick = () => {
+  if (demo) return toast('Demonstração somente para leitura. Conecte um servidor para criar desafios.');
+  if (!authenticated || !guildId) return toast('Conecte sua conta Discord e escolha um servidor.');
+  $('challenge-dialog').showModal();
+};
+$('close-dialog').onclick = () => $('challenge-dialog').close();
+$('challenge-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const form = Object.fromEntries(new FormData(e.target));
+  try {
+    const result = await api(`/api/guilds/${guildId}/challenges`, {
+      method: 'POST',
+      body: JSON.stringify({
+        ...form,
+        reward: Number(form.reward),
+        closesAt: new Date(form.closesAt).toISOString(),
+        mode: 'QUIZ',
+        options: form.options
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      }),
+    });
+    $('challenge-dialog').close();
+    toast(`Rascunho criado: ${result.id}`);
+    await navigate('challenges');
+  } catch (error) {
+    toast(error.message);
+  }
+};
+$('settings-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (demo) return toast('Demonstração somente para leitura.');
+  if (!authenticated || !guildId) return toast('Entre e selecione um servidor.');
+  try {
+    await api(`/api/guilds/${guildId}/settings`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        module: $('settings-module').value,
+        settings: JSON.parse($('settings-json').value),
+        confirm: $('settings-confirm').checked,
+      }),
+    });
+    toast('Configurações salvas e registradas na auditoria.');
+    $('settings-confirm').checked = false;
+  } catch (error) {
+    toast(error.message);
+  }
+};
+$('logout').onclick = async () => {
+  try {
+    await api('/auth/logout', { method: 'POST', body: '{}' });
+    location.assign('/');
+  } catch (error) {
+    toast(error.message);
+  }
+};
+$('export').onclick = () => {
+  if (!rows.length) return toast('Não há registros para exportar.');
+  const keys = Object.keys(rows[0]);
+  const escape = (v) =>
+    `"${String(v ?? '')
+      .replace(/^[=+@-]/, "'$&")
+      .replaceAll('"', '""')}"`;
+  const csv = [
+    keys.map(escape).join(';'),
+    ...rows.map((r) =>
+      keys.map((k) => escape(typeof r[k] === 'object' ? JSON.stringify(r[k]) : r[k])).join(';'),
+    ),
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dev-community-${page}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+async function boot() {
+  if (demo) {
+    $('demo-notice').classList.remove('hidden');
+    $('environment').textContent = 'DEMO';
+    $('guild').replaceChildren(new Option('Dev Collective · demo', 'demo'));
+    $('connection').textContent = 'Modo demonstração';
+    guildId = 'demo';
+  } else {
+    try {
+      const result = await api('/api/bootstrap');
+      authenticated = result.authenticated;
+      csrf = result.csrf ?? '';
+      if (authenticated) {
+        $('login').classList.add('hidden');
+        $('logout').classList.remove('hidden');
+        $('connection').textContent = 'Discord conectado';
+        const guilds = await api('/api/guilds');
+        $('guild').replaceChildren(...guilds.map((g) => new Option(g.name, g.id)));
+        if (!guilds.length) {
+          $('guild').append(new Option('Nenhum servidor', ''));
+          toast('Configure um servidor com /desafio configurar e verifique suas permissões.');
+        }
+        guildId = guilds[0]?.id ?? '';
+      }
+    } catch (error) {
+      toast(error.message);
+    }
+  }
+  await navigate('overview');
+}
+async function fileData(file) {
+  if (file.size > 8 * 1024 * 1024) throw Error('Imagem acima de 8 MB.');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, data: String(reader.result).split(',')[1] });
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+function formAction(id, fn) {
+  $(id).onsubmit = async (event) => {
+    event.preventDefault();
+    if (demo) return toast('Demonstração somente para leitura.');
+    if (!authenticated || !guildId) return toast('Conecte sua conta Discord e escolha um servidor.');
+    const button = event.target.querySelector('button[type="submit"],button:not([type])');
+    if (button) button.disabled = true;
+    try {
+      const result = await fn(Object.fromEntries(new FormData(event.target)));
+      toast(result.url ? `Mensagem publicada: ${result.url}` : 'Alteração aplicada e registrada.');
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  };
+}
+formAction('communications-form', async (data) => {
+  const files = [...$('message-images').files];
+  const embed =
+    data.title || data.description || data.image
+      ? {
+          title: data.title || undefined,
+          description: data.description || undefined,
+          color: data.color,
+          image: data.image || undefined,
+        }
+      : undefined;
+  return api(`/api/guilds/${guildId}/messages`, {
+    method: 'POST',
+    headers: { 'idempotency-key': crypto.randomUUID() },
+    body: JSON.stringify({
+      channelId: data.channelId,
+      content: data.content,
+      embed,
+      images: await Promise.all(files.map(fileData)),
+      confirm: true,
+    }),
+  });
+});
+formAction('identity-form', async (data) => {
+  const body = { confirm: true };
+  if (data.nickname) body.nickname = data.nickname;
+  if (data.username) body.username = data.username;
+  const avatar = $('bot-avatar').files[0];
+  if (data.removeAvatar && avatar) throw Error('Escolha enviar uma foto ou remover a foto.');
+  if (data.removeAvatar) body.avatar = null;
+  else if (avatar) body.avatar = await fileData(avatar);
+  return api(`/api/guilds/${guildId}/bot-profile`, { method: 'PATCH', body: JSON.stringify(body) });
+});
+formAction('staff-form', async (data) =>
+  api(`/api/guilds/${guildId}/staff`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      settings: Object.fromEntries(
+        ['communicationsRoleIds', 'roleManagerRoleIds', 'moderatorRoleIds'].map((key) => [
+          key,
+          data[key]
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ]),
+      ),
+      confirm: true,
+    }),
+  }),
+);
+formAction('roles-form', async (data) => {
+  const { action, ...fields } = data;
+  return api(`/api/guilds/${guildId}/roles`, {
+    method: 'POST',
+    body: JSON.stringify({
+      action,
+      data: {
+        ...Object.fromEntries(
+          Object.entries(fields).filter(
+            ([key, value]) =>
+              value && !(key === 'color' && ['adicionar', 'remover', 'excluir'].includes(action)),
+          ),
+        ),
+        confirm: true,
+      },
+    }),
+  });
+});
+$('load-roles').onclick = async () => {
+  try {
+    if (demo) return toast('Conecte um servidor para consultar cargos reais.');
+    const roles = await api(`/api/guilds/${guildId}/roles`);
+    $('roles-result').textContent = roles.map((r) => `${r.name} · ${r.id}`).join('\n');
+  } catch (error) {
+    toast(error.message);
+  }
+};
+let staffAfter;
+$('staff-members').onclick = async () => {
+  try {
+    if (demo) return toast('Conecte o Discord para consultar membros reais.');
+    const data = await api(`/api/guilds/${guildId}/staff-members${staffAfter ? '?after=' + staffAfter : ''}`);
+    $('staff-members-result').textContent = data.members
+      .map((m) => `${m.name} · ${m.id} · ${m.staff ? m.functions.join(', ') : 'Membro'}`)
+      .join('\n');
+    staffAfter = data.next;
+    $('staff-members').textContent = staffAfter ? 'Próxima página de membros' : 'Consultar membros e funções';
+  } catch (error) {
+    toast(error.message);
+  }
+};
+boot();
