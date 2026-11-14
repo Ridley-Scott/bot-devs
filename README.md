@@ -2,6 +2,8 @@
 
 Bot Discord, API autenticada e painel administrativo em TypeScript. PostgreSQL/Prisma guarda os dados; Redis/BullMQ executa tarefas persistentes. A instalação recomendada usa uma VPS com Docker Compose.
 
+Para baixar imagens prontas do Docker Hub em vez de enviar o código à VPS, veja [DOCKER-HUB.md](DOCKER-HUB.md). O workflow de publicação está preparado; a publicação exige configurar as contas e credenciais do operador.
+
 ## Instalar na VPS quando a porta 80 já está ocupada
 
 1. Envie esta pasta para a VPS. Instale Docker Engine e o plugin Docker Compose pelo procedimento oficial da sua distribuição.

@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 !.env.production.example
+!.env.registry.example
 backups/
 coverage/
 .test-data/

@@ -1,0 +1,150 @@
+# Imagens publicadas; nenhum build e nenhuma porta 80/443.
+name: dev-community
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: devbot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}
+      POSTGRES_DB: devbot
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U devbot -d devbot
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - yes
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  migrate:
+    image: ${DOCKERHUB_USERNAME:?Defina
+      DOCKERHUB_USERNAME}/dev-community-migrate:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: postgresql://devbot:${POSTGRES_PASSWORD:?Defina
+        POSTGRES_PASSWORD}@postgres:5432/devbot?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: no
+  bot:
+    <<: &a1
+      build:
+        context: .
+        target: runtime
+      image: dev-community:local
+      restart: unless-stopped
+      init: true
+      read_only: true
+      tmpfs:
+        - /tmp:size=64m,mode=1777
+      security_opt:
+        - no-new-privileges:true
+      cap_drop:
+        - ALL
+      env_file: .env.production
+      environment:
+        DATABASE_URL: postgresql://devbot:${POSTGRES_PASSWORD:?Defina
+          POSTGRES_PASSWORD}@postgres:5432/devbot?schema=public
+        REDIS_URL: redis://redis:6379
+        PUBLIC_URL: https://${DOMAIN:?Defina DOMAIN}
+        API_HOST: 0.0.0.0
+        API_PORT: "3000"
+        NODE_ENV: production
+      depends_on:
+        migrate:
+          condition: service_completed_successfully
+        redis:
+          condition: service_healthy
+      networks:
+        - internal
+        - outbound
+      logging:
+        driver: json-file
+        options:
+          max-size: 10m
+          max-file: "3"
+    command:
+      - node
+      - apps/bot/dist/main.js
+    image: ${DOCKERHUB_USERNAME:?Defina
+      DOCKERHUB_USERNAME}/dev-community:${IMAGE_TAG:-latest}
+  worker:
+    <<: *a1
+    command:
+      - node
+      - apps/worker/dist/main.js
+    image: ${DOCKERHUB_USERNAME:?Defina
+      DOCKERHUB_USERNAME}/dev-community:${IMAGE_TAG:-latest}
+  api:
+    <<: *a1
+    command:
+      - node
+      - apps/api/dist/main.js
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - scripts/healthcheck.mjs
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 30s
+    image: ${DOCKERHUB_USERNAME:?Defina
+      DOCKERHUB_USERNAME}/dev-community:${IMAGE_TAG:-latest}
+    ports:
+      - 127.0.0.1:${DASHBOARD_PORT:-3001}:3000
+  register:
+    <<: *a1
+    command:
+      - node
+      - apps/bot/dist/register.js
+    profiles:
+      - tools
+    restart: no
+    image: ${DOCKERHUB_USERNAME:?Defina
+      DOCKERHUB_USERNAME}/dev-community:${IMAGE_TAG:-latest}
+volumes:
+  postgres_data: null
+  redis_data: null
+networks:
+  internal:
+    internal: true
+  outbound: {}
