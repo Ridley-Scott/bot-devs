@@ -1,10 +1,22 @@
 import { AttachmentBuilder, MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
 import { friendlyError, requireThat, type CommunityRouter } from '@dev/core';
+import { commandCatalog } from './community-commands.js';
+import { resultEmbed } from './presentation.js';
 export async function handleCommunity(i: ChatInputCommandInteraction, router: CommunityRouter) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     requireThat(i.guildId, 'GUILD_ONLY', 'Use em um servidor.');
+    requireThat(
+      Object.hasOwn(commandCatalog, i.commandName),
+      'UNKNOWN_COMMAND',
+      'Este comando está desatualizado. Use /ajuda para consultar os comandos disponíveis.',
+    );
     const actor = await router.discord.actor(i.guildId, i.user.id);
+    requireThat(
+      await router.kernel.db.guild.findUnique({ where: { id: i.guildId } }),
+      'NOT_CONFIGURED',
+      'Primeiro, um gestor deve usar /configurar canal:#desafios confirmar:true. Depois os comandos da comunidade ficam disponíveis.',
+    );
     const raw = i.options.getString('dados');
     let d: Record<string, unknown> = {};
     if (raw) {
@@ -22,7 +34,7 @@ export async function handleCommunity(i: ChatInputCommandInteraction, router: Co
       reason = i.options.getString('motivo'),
       channel = i.options.getChannel('canal'),
       confirmed = i.options.getBoolean('confirmar');
-    const group = i.commandName,
+    const group = i.commandName === 'batalha' ? 'battle' : i.commandName,
       action = i.options.getSubcommand(false) ?? 'ver';
     if (id) d.id = id;
     if (user) d.userId = user.id;
@@ -77,23 +89,27 @@ export async function handleCommunity(i: ChatInputCommandInteraction, router: Co
     }
     const result = await router.execute(actor, group, action, d, i.id);
     const content = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-    await i.editReply(
-      content.length < 1800
+    await i.editReply({
+      embeds: [resultEmbed(group, result, user ?? i.user)],
+      ...(content.length > 3800
         ? {
-            content: `\`\`\`json\n${content.replaceAll('```', 'ˋˋˋ')}\n\`\`\``,
-            allowedMentions: { parse: [] },
-          }
-        : {
-            content: 'Resultado completo no arquivo privado:',
             files: [
               new AttachmentBuilder(Buffer.from(content), {
                 name: group === 'ticket' && action === 'transcricao' ? 'transcricao.json' : 'resultado.json',
               }),
             ],
-            allowedMentions: { parse: [] },
-          },
-    );
+          }
+        : {}),
+      allowedMentions: { parse: [] },
+    });
   } catch (error) {
+    console.error('community_command_failed', {
+      command: i.commandName,
+      guildId: i.guildId,
+      name: (error as Error).name,
+      code: (error as { code?: unknown }).code,
+      status: (error as { status?: number }).status,
+    });
     await i
       .editReply({
         content:

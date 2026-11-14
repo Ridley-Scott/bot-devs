@@ -5,6 +5,7 @@ import {
   type ChatInputCommandInteraction,
 } from 'discord.js';
 import { z } from 'zod';
+import { resultEmbed } from './presentation.js';
 import {
   ChallengeService,
   configSchema,
@@ -22,6 +23,8 @@ export async function actorFromInteraction(i: ChatInputCommandInteraction): Prom
     userId: i.user.id,
     roles: [...member.roles.cache.keys()],
     manager: member.permissions.has(PermissionFlagsBits.ManageGuild),
+    admin: member.permissions.has(PermissionFlagsBits.Administrator),
+    owner: i.guild.ownerId === i.user.id,
   };
 }
 function parseJson(value: string) {
@@ -141,16 +144,21 @@ export async function handleChallenge(i: ChatInputCommandInteraction, service: C
         break;
     }
     const text = JSON.stringify(result, null, 2);
-    await i.editReply(
-      text.length <= 1850
-        ? { content: `\`\`\`json\n${text.replaceAll('```', 'ˋˋˋ')}\n\`\`\``, allowedMentions: { parse: [] } }
-        : {
-            content: 'Resultado completo no arquivo privado:',
-            files: [new AttachmentBuilder(Buffer.from(text), { name: 'resultado.json' })],
-            allowedMentions: { parse: [] },
-          },
-    );
+    await i.editReply({
+      embeds: [resultEmbed('desafios', result, i.user)],
+      ...(text.length > 3800
+        ? { files: [new AttachmentBuilder(Buffer.from(text), { name: 'resultado.json' })] }
+        : {}),
+      allowedMentions: { parse: [] },
+    });
   } catch (error) {
+    console.error('challenge_command_failed', {
+      command: i.commandName,
+      guildId: i.guildId,
+      name: (error as Error).name,
+      code: (error as { code?: unknown }).code,
+      status: (error as { status?: number }).status,
+    });
     const message =
       error instanceof Error && error.message === 'INVALID_JSON'
         ? 'JSON inválido. Confira o exemplo no README.'

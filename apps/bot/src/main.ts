@@ -2,6 +2,7 @@ import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, requiredEnv } from '@dev/core';
 import { handleChallenge } from './handler.js';
 import { handleCommunity } from './community-handler.js';
+import { handleUtility, utilityNames } from './utility.js';
 
 const db = database();
 const service = new ChallengeService(db);
@@ -18,7 +19,9 @@ const client = new Client({
 });
 client.once(Events.ClientReady, () => console.log('Bot conectado.'));
 client.on(Events.InteractionCreate, (i) => {
-  if (i.isChatInputCommand() && i.commandName === 'desafio')
+  if (i.isChatInputCommand() && utilityNames.has(i.commandName))
+    void handleUtility(i, service).catch(() => console.error('interaction_failed'));
+  else if (i.isChatInputCommand() && i.commandName === 'desafio')
     void handleChallenge(i, service).catch(() => console.error('interaction_failed'));
   else if (i.isChatInputCommand())
     void handleCommunity(i, router).catch(() => console.error('interaction_failed'));

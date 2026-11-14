@@ -237,6 +237,10 @@ export class CommunityRouter {
         }
         return this.tickets.execute(a, action, d);
     }
-    throw new Error('unknown_command');
+    requireThat(
+      false,
+      'UNKNOWN_COMMAND',
+      'Comando desconhecido. Use /ajuda para consultar os comandos disponíveis.',
+    );
   }
 }

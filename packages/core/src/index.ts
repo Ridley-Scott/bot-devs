@@ -16,3 +16,4 @@ export * from './moderation.js';
 export * from './discord.js';
 export * from './router.js';
 export * from './administration.js';
+export * from './audit.js';

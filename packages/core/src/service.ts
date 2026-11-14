@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { recordAudit } from './audit.js';
 import { Prisma, PrismaClient, type Challenge } from '@prisma/client';
 import {
   actorSchema,
@@ -61,16 +62,14 @@ export class ChallengeService {
     );
   }
   private async audit(tx: Tx, a: Actor, action: string, targetId: string, before: unknown, after: unknown) {
-    await tx.auditLog.create({
-      data: {
-        guildId: a.guildId,
-        actorId: a.userId,
-        action,
-        targetId,
-        before: before == null ? Prisma.JsonNull : json(before),
-        after: after == null ? Prisma.JsonNull : json(after),
-        result: 'SUCCESS',
-      },
+    await recordAudit(tx, {
+      guildId: a.guildId,
+      actorId: a.userId,
+      action,
+      targetId,
+      before: before == null ? Prisma.JsonNull : json(before),
+      after: after == null ? Prisma.JsonNull : json(after),
+      result: 'SUCCESS',
     });
   }
   private async event(

@@ -9,6 +9,88 @@
   --side: #111612;
   --font: Inter, Segoe UI, Arial, sans-serif;
 }
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.login-card {
+  width: min(100%, 480px);
+  margin: 0;
+  padding: 40px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.login-card h1 {
+  font-size: clamp(30px, 6vw, 44px);
+  line-height: 1.15;
+}
+.login-card p {
+  color: var(--muted);
+}
+.login-card .button {
+  width: 100%;
+  margin: 20px 0;
+}
+.login-card small {
+  color: var(--muted);
+}
+.login-card #login-status {
+  color: var(--accent);
+  min-height: 24px;
+}
+.settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 20px;
+  padding: 20px 0;
+}
+.config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.config-wide {
+  grid-column: 1 / -1;
+}
+.config-choices {
+  display: grid;
+  gap: 8px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+.config-choices label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.config-choices input[type='checkbox'],
+.config-field input[type='checkbox'] {
+  width: auto;
+}
+.config-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.config-rule .config-field {
+  flex: 1;
+  min-width: 140px;
+}
+.config-wide > .button {
+  align-self: start;
+  margin-top: 10px;
+}
 * {
   box-sizing: border-box;
 }

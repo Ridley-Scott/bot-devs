@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import { testDatabase, manager, member, config } from './database.js';
+import { deliverEvent } from '../apps/worker/src/events.js';
 import {
   ChallengeService,
   Kernel,
@@ -41,6 +42,43 @@ test('Comunicação exige staff, respeita retry e não registra arquivos na audi
     await fixture.close();
   }
 });
+test('Logs Discord saem da auditoria com retry seguro e sem conteúdo sensível', async () => {
+  const fixture = await testDatabase();
+  try {
+    await new ChallengeService(fixture.db).configure(manager, config, true);
+    const kernel = new Kernel(fixture.db);
+    await kernel.run(manager, (ctx) =>
+      ctx.put('settings', 'logs', { enabled: true, channelId: config.channelId }),
+    );
+    await kernel.run(manager, (ctx) =>
+      ctx.audit(
+        'bot.profile_updated',
+        manager.guildId,
+        { secret: 'nao-publicar' },
+        { token: 'nao-publicar' },
+      ),
+    );
+    const audit = await fixture.db.auditLog.findFirstOrThrow({ where: { action: 'bot.profile_updated' } });
+    const event = await fixture.db.outboxEvent.findUniqueOrThrow({
+      where: { idempotencyKey: `audit:${audit.id}` },
+    });
+    let sent = 0;
+    const port = {
+      send: async (...args: unknown[]) => {
+        sent++;
+        expect(JSON.stringify(args)).not.toContain('nao-publicar');
+        expect(JSON.stringify(args)).toContain('Registro de atividade');
+      },
+    };
+    await deliverEvent(fixture.db, port, event.id);
+    await deliverEvent(fixture.db, port, event.id);
+    expect(sent).toBe(1);
+    expect(await fixture.db.auditLog.count({ where: { id: audit.id } })).toBe(1);
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('Upload rejeita arquivo executável e reconhece imagem PNG', () => {
   expect(() =>
     decodeImage({ name: 'foto.png', data: Buffer.from('<script>alert(1)</script>').toString('base64') }),

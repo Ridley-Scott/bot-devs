@@ -4,6 +4,9 @@ const app = Fastify();
 for (const [path, file, type] of [
   ['/', 'index.html', 'text/html'],
   ['/dashboard.js', 'dashboard.js', 'text/javascript'],
+  ['/settings.js', 'settings.js', 'text/javascript'],
+  ['/login.js', 'login.js', 'text/javascript'],
+  ['/login', 'login.html', 'text/html'],
   ['/styles.css', 'styles.css', 'text/css'],
 ])
   app.get(path, async (_req, reply) =>

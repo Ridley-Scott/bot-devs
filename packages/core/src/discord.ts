@@ -86,8 +86,12 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
   async dashboardChannels(guildId: string) {
     const channels = (await this.rest.get(Routes.guildChannels(guildId))) as APIChannel[];
     return channels
-      .filter((channel) => channel.type === ChannelType.GuildText)
-      .map((channel) => ({ id: channel.id, name: channel.name }));
+      .filter((channel) => 'name' in channel)
+      .map((channel) => ({ id: channel.id, name: channel.name, type: channel.type }));
+  }
+  async dashboardRoles(guildId: string) {
+    const roles = (await this.rest.get(Routes.guildRoles(guildId))) as APIRole[];
+    return roles.filter((role) => role.id !== guildId).map(({ id, name }) => ({ id, name }));
   }
   async assertChannel(a: Actor, channelId: string, type?: number) {
     const channel = (await this.rest.get(Routes.channel(channelId))) as APIChannel;
@@ -125,6 +129,7 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     return {
       guildId,
       userId,
+      owner: c.guild.owner_id === userId,
       roles: c.member.roles,
       admin,
       manager: admin || Boolean(c.permissions & P.ManageGuild),

@@ -5,24 +5,25 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { PanelAccess, panelAccessSchema, type DashboardAuthority } from './access.js';
+export type { DashboardAuthority } from './access.js';
 import {
   ChallengeService,
   requireThat,
   configSchema,
+  recordAudit,
   admin,
   type Actor,
   type CommunityRouter,
 } from '@dev/core';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const random = () => randomBytes(32).toString('base64url');
-const equal = (a: string, b: string) =>
-  a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-export interface DashboardAuthority {
-  actor(guildId: string, userId: string): Promise<Actor>;
-  dashboardGuilds?(): Promise<{ id: string; name: string }[]>;
-  dashboardGuild?(guildId: string): Promise<{ name: string; memberCount: number | null }>;
-  dashboardChannels?(guildId: string): Promise<{ id: string; name: string | null }[]>;
-}
+const equal = (a: string, b: string) => {
+  const left = Buffer.from(a),
+    right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
+const browserHash = (req: FastifyRequest) => hash(req.headers['user-agent'] ?? '');
 export const moduleKinds: Record<string, string[]> = {
   battles: ['battle', 'tournament'],
   levels: ['custom_role', 'season_rating'],
@@ -46,6 +47,7 @@ export async function registerDashboard(
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
   const origin = new URL(process.env.PUBLIC_URL ?? 'http://localhost:3000').origin;
   const cookies = { httpOnly: true, secure: true, sameSite: 'lax' as const, path: '/' };
+  const access = new PanelAccess(db, authority);
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header(
       'Content-Security-Policy',
@@ -54,6 +56,7 @@ export async function registerDashboard(
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cache-Control', 'no-store');
+    if (origin.startsWith('https:')) reply.header('Strict-Transport-Security', 'max-age=15552000');
     return payload;
   });
   async function session(req: FastifyRequest) {
@@ -61,10 +64,15 @@ export async function registerDashboard(
     requireThat(token && token.length <= 100, 'UNAUTHENTICATED', 'Entre com sua conta Discord.');
     const row = await db.oAuthSession.findUnique({ where: { id: hash(token) } });
     requireThat(
-      row && row.userId !== 'oauth-state' && row.expiresAt > new Date(),
+      row &&
+        row.userId !== 'oauth-state' &&
+        row.expiresAt > new Date() &&
+        row.updatedAt.getTime() > Date.now() - 15 * 60000 &&
+        equal(row.csrf.split('.')[1] ?? '', browserHash(req)),
       'UNAUTHENTICATED',
       'Sessão expirada. Entre novamente.',
     );
+    await db.oAuthSession.update({ where: { id: row.id }, data: { updatedAt: new Date() } });
     return row;
   }
   async function actor(
@@ -74,9 +82,8 @@ export async function registerDashboard(
   ) {
     const s = await session(req),
       guildId = z.object({ guildId: z.string().regex(/^\d{17,20}$/) }).parse(req.params).guildId;
-    const a = await authority.actor(guildId, s.userId);
+    const a = await access.actor(guildId, s.userId);
     if (scope && router) await router.administration.allowed(a, scope);
-    else requireThat(a.manager || a.admin, 'FORBIDDEN', 'Você não administra este servidor.');
     if (mutation) {
       requireThat(req.headers.origin === origin, 'CSRF', 'Origem inválida.');
       const token = req.headers['x-csrf-token'];
@@ -89,13 +96,29 @@ export async function registerDashboard(
     return a;
   }
   for (const [route, file, type] of [
-    ['/', 'index.html', 'text/html; charset=utf-8'],
+    ['/login', 'login.html', 'text/html; charset=utf-8'],
+    ['/login.js', 'login.js', 'text/javascript; charset=utf-8'],
     ['/dashboard.js', 'dashboard.js', 'text/javascript; charset=utf-8'],
+    ['/settings.js', 'settings.js', 'text/javascript; charset=utf-8'],
     ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
   ] as const)
     app.get(route, async (_req, reply) =>
       reply.type(type).send(await readFile(new URL(`../../dashboard/${file}`, import.meta.url), 'utf8')),
     );
+  app.get('/', async (req, reply) => {
+    if (!req.cookies.session) return reply.redirect('/login');
+    let user;
+    try {
+      user = await session(req);
+    } catch {
+      reply.clearCookie('session', cookies);
+      return reply.redirect('/login?expired=1');
+    }
+    if (!(await access.guilds(user.userId)).length) return reply.redirect('/login?denied=1');
+    return reply
+      .type('text/html; charset=utf-8')
+      .send(await readFile(new URL('../../dashboard/index.html', import.meta.url), 'utf8'));
+  });
   app.get('/api/bootstrap', async (req) => {
     if (!req.cookies.session)
       return {
@@ -104,6 +127,11 @@ export async function registerDashboard(
         modules: 12,
       };
     const s = await session(req);
+    requireThat(
+      (await access.guilds(s.userId)).length,
+      'PANEL_FORBIDDEN',
+      'Acesso negado. Solicite ao dono um cargo autorizado.',
+    );
     return { authenticated: true, userId: s.userId, csrf: s.csrf, modules: 12 };
   });
   app.post('/auth/discord', async (req, reply) => {
@@ -119,7 +147,7 @@ export async function registerDashboard(
       data: {
         id: hash(state),
         userId: 'oauth-state',
-        csrf: random(),
+        csrf: `${random()}.${browserHash(req)}`,
         expiresAt: new Date(Date.now() + 600000),
       },
     });
@@ -136,7 +164,12 @@ export async function registerDashboard(
       'Estado OAuth inválido.',
     );
     const removed = await db.oAuthSession.deleteMany({
-      where: { id: hash(query.state), userId: 'oauth-state', expiresAt: { gt: new Date() } },
+      where: {
+        id: hash(query.state),
+        userId: 'oauth-state',
+        csrf: { endsWith: `.${browserHash(req)}` },
+        expiresAt: { gt: new Date() },
+      },
     });
     requireThat(removed.count === 1, 'CSRF', 'Estado OAuth expirado ou já utilizado.');
     reply.clearCookie('oauth_state', cookies);
@@ -166,16 +199,22 @@ export async function registerDashboard(
       .object({ id: z.string() })
       .passthrough()
       .parse(await userResponse.json());
+    if (!(await access.guilds(user.id)).length) {
+      reply.clearCookie('session', cookies);
+      return reply.redirect('/login?denied=1');
+    }
     const secret = random();
+    // Fresh login replaces previous sessions of this account, limiting replay of old cookies.
+    await db.oAuthSession.deleteMany({ where: { userId: user.id } });
     await db.oAuthSession.create({
       data: {
         id: hash(secret),
         userId: user.id,
-        csrf: random(),
-        expiresAt: new Date(Date.now() + 8 * 3600000),
+        csrf: `${random()}.${browserHash(req)}`,
+        expiresAt: new Date(Date.now() + 2 * 3600000),
       },
     });
-    reply.setCookie('session', secret, { ...cookies, maxAge: 8 * 3600 });
+    reply.setCookie('session', secret, { ...cookies, maxAge: 2 * 3600 });
     return reply.redirect('/');
   });
   app.post('/auth/logout', async (req, reply) => {
@@ -193,33 +232,55 @@ export async function registerDashboard(
   });
   app.get('/api/guilds', async (req) => {
     const s = await session(req);
-    const stored = await db.guild.findMany({ select: { id: true } });
-    const configured = new Set(stored.map((g) => g.id));
-    const guilds = authority.dashboardGuilds
-      ? await authority.dashboardGuilds()
-      : stored.map((g) => ({ ...g, name: `Servidor ${g.id.slice(-6)}` }));
-    const visible = [];
-    for (const guild of guilds) {
-      try {
-        const a = await authority.actor(guild.id, s.userId);
-        const staff = await db.domainRecord.findUnique({
-          where: { guildId_kind_key: { guildId: guild.id, kind: 'settings', key: 'staff' } },
-        });
-        const scopes = Object.values(staff?.data ?? {}).flat() as string[];
-        if (a.manager || a.admin || a.roles.some((r) => scopes.includes(r)))
-          visible.push({
-            id: guild.id,
-            name: guild.name,
-            admin: Boolean(a.admin),
-            configured: configured.has(guild.id),
-          });
-      } catch (error) {
-        const status = (error as { status?: number }).status;
-        if (status === 403 || status === 404) continue;
-        throw error;
-      }
-    }
-    return visible;
+    return access.guilds(s.userId);
+  });
+  app.get('/api/guilds/:guildId/access', async (req) => {
+    const a = await actor(req);
+    requireThat(access.owner(a), 'FORBIDDEN', 'Somente o dono pode gerenciar o acesso ao painel.');
+    return {
+      ...(await access.settings(a.guildId)),
+      roles: (await authority.dashboardRoles?.(a.guildId)) ?? [],
+      runtime: { messageContent: process.env.ENABLE_MESSAGE_CONTENT === 'true' },
+    };
+  });
+  app.put('/api/guilds/:guildId/access', async (req) => {
+    const a = await actor(req, true);
+    requireThat(access.owner(a), 'FORBIDDEN', 'Somente o dono pode gerenciar o acesso ao painel.');
+    const input = z
+      .object({ roleIds: panelAccessSchema.shape.roleIds, confirm: z.literal(true) })
+      .strict()
+      .parse(req.body);
+    const roles = await authority.dashboardRoles?.(a.guildId);
+    requireThat(roles, 'UNAVAILABLE', 'Não foi possível consultar os cargos do Discord.');
+    requireThat(
+      input.roleIds.every((id) => id !== a.guildId && roles.some((role) => role.id === id)),
+      'INVALID_ROLE',
+      'Escolha cargos existentes; @everyone não pode liberar o painel.',
+    );
+    requireThat(
+      await db.guild.findUnique({ where: { id: a.guildId } }),
+      'NOT_CONFIGURED',
+      'Configure primeiro o canal do servidor.',
+    );
+    const data = { roleIds: [...new Set(input.roleIds)] };
+    const before = await access.settings(a.guildId);
+    await db.$transaction(async (tx) => {
+      await tx.domainRecord.upsert({
+        where: { guildId_kind_key: { guildId: a.guildId, kind: 'settings', key: 'dashboard_access' } },
+        create: { guildId: a.guildId, kind: 'settings', key: 'dashboard_access', data },
+        update: { data },
+      });
+      await recordAudit(tx, {
+        guildId: a.guildId,
+        actorId: a.userId,
+        action: 'dashboard.access.updated',
+        targetId: a.guildId,
+        before,
+        after: data,
+        result: 'SUCCESS',
+      });
+    });
+    return { ok: true, ...data };
   });
   app.get('/api/guilds/:guildId/settings', async (req) => {
     const a = await actor(req);
@@ -233,6 +294,7 @@ export async function registerDashboard(
       modules,
       configured: Boolean(guild),
       channels: (await authority.dashboardChannels?.(a.guildId)) ?? [],
+      roles: (await authority.dashboardRoles?.(a.guildId)) ?? [],
     };
   });
   app.patch('/api/guilds/:guildId/settings', async (req) => {
@@ -247,6 +309,14 @@ export async function registerDashboard(
       const config = configSchema.parse(input.settings);
       if (router) await router.discord.assertChannel(a, config.channelId, 0);
       result = await new ChallengeService(db).configure(a, config, true);
+    } else if (input.module === 'logs') {
+      requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
+      const settings = z
+        .object({ enabled: z.boolean(), channelId: z.string().regex(/^\d{17,20}$/) })
+        .strict()
+        .parse(input.settings);
+      await router.discord.assertChannel(a, settings.channelId, 0);
+      result = await router.kernel.run(a, (ctx) => ctx.put('settings', 'logs', settings));
     } else {
       requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
       const groups: Record<string, string> = {

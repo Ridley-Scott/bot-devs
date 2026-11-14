@@ -8,6 +8,7 @@ export const actorSchema = z.object({
   manager: z.boolean(),
   admin: z.boolean().optional(),
   moderator: z.boolean().optional(),
+  owner: z.boolean().optional(),
 });
 export type Actor = z.infer<typeof actorSchema>;
 
@@ -136,5 +137,11 @@ export function friendlyError(error: unknown): string {
       .map((i) => `${i.path.join('.') || 'dados'}: ${i.message}`)
       .slice(0, 3)
       .join('; ')}`;
+  const external = error as { code?: string | number; status?: number } | null;
+  if (external?.code === 50013 || external?.code === 50001)
+    return 'O bot não tem acesso ou permissão para esta ação. Confira os canais, permissões e a posição do cargo do bot.';
+  if (external?.code === 50035) return 'O Discord recusou os dados. Confira os campos e limites desta ação.';
+  if (external?.code === 'P1001' || external?.code === 'P1000')
+    return 'Não foi possível conectar ao banco de dados. Avise o administrador; os dados foram preservados.';
   return 'Não foi possível concluir agora. Tente novamente em instantes.';
 }

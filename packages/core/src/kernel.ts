@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient, type DomainRecord } from '@prisma/client';
 import { actorSchema, configSchema, requireThat, type Actor, type GuildConfig } from './schemas.js';
+import { recordAudit } from './audit.js';
 export const toJson = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value));
 export type Stored<T> = Omit<DomainRecord, 'data'> & { data: T };
 export function admin(a: Actor) {
@@ -65,16 +66,14 @@ export class Context {
     return row as Stored<T>;
   }
   async audit(action: string, targetId: string, before: unknown, after: unknown) {
-    await this.tx.auditLog.create({
-      data: {
-        guildId: this.actor.guildId,
-        actorId: this.actor.userId,
-        action,
-        targetId,
-        before: before == null ? Prisma.JsonNull : toJson(before),
-        after: after == null ? Prisma.JsonNull : toJson(after),
-        result: 'SUCCESS',
-      },
+    await recordAudit(this.tx, {
+      guildId: this.actor.guildId,
+      actorId: this.actor.userId,
+      action,
+      targetId,
+      before: before == null ? Prisma.JsonNull : toJson(before),
+      after: after == null ? Prisma.JsonNull : toJson(after),
+      result: 'SUCCESS',
     });
   }
   async emit(type: string, payload: unknown, idempotencyKey: string = randomUUID()) {

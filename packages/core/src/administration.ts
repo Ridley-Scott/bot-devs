@@ -181,6 +181,11 @@ export class AdministrationService {
     });
   }
   async profile(a: Actor, input: unknown) {
+    requireThat(
+      await this.kernel.db.guild.findUnique({ where: { id: a.guildId } }),
+      'NOT_CONFIGURED',
+      'Configure primeiro o canal do servidor em Configurações ou /configurar.',
+    );
     const d = z
       .object({
         nickname: z.string().min(1).max(32).nullable().optional(),

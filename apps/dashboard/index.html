@@ -172,19 +172,11 @@
                 <option value="moderation">Moderação</option>
                 <option value="tickets">Tickets</option>
                 <option value="reputation">Reputação</option>
+                <option value="logs">Logs no Discord</option>
               </select></label
-            ><label id="settings-channel-label"
-              >Canal de desafios<select id="settings-channel">
-                <option value="">Selecione um canal</option>
-              </select></label
-            ><label
-              >Configuração JSON<textarea
-                id="settings-json"
-                rows="16"
-                spellcheck="false"
-                required
-              ></textarea></label
-            ><label class="checkbox"
+            >
+            <div id="settings-fields" class="settings-fields"></div>
+            <label class="checkbox"
               ><input id="settings-confirm" type="checkbox" required />Revisei as alterações e confirmo a
               aplicação neste servidor.</label
             ><button class="button accent" type="submit">Salvar configurações</button>
@@ -236,6 +228,28 @@
             ><label class="checkbox"
               ><input type="checkbox" required />Confirmo a alteração da identidade.</label
             ><button class="button accent">Atualizar bot</button>
+          </form>
+        </section>
+        <section class="panel settings hidden" id="access-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Acesso ao painel</h2>
+              <p>
+                Somente o dono pode alterar esta lista. O dono mantém acesso. Remover o cargo bloqueia as
+                próximas requisições.
+              </p>
+            </div>
+          </div>
+          <form id="access-form">
+            <label
+              >Cargos que podem entrar no painel<select id="access-roles" multiple size="8"></select
+            ></label>
+            <p>
+              Use Ctrl para selecionar vários cargos. Sem cargos selecionados, somente o dono tem acesso. Este
+              acesso não concede permissões administrativas no Discord.
+            </p>
+            <label class="checkbox"><input type="checkbox" required />Confirmo os cargos autorizados.</label>
+            <button class="button accent">Salvar acesso</button>
           </form>
         </section>
         <section class="panel settings hidden" id="staff-panel">

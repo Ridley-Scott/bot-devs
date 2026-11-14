@@ -1,22 +1,50 @@
 import { createHash } from 'node:crypto';
-import { REST, Routes } from 'discord.js';
+import { REST, Routes, type APIEmbed } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
 
 export interface NotificationPort {
-  send(channelId: string, content: string, eventId: string): Promise<void>;
+  send(channelId: string, content: string, eventId: string, embed?: APIEmbed): Promise<void>;
 }
 export class DiscordNotifications implements NotificationPort {
   constructor(private rest: REST) {}
-  async send(channelId: string, content: string, eventId: string) {
+  async send(channelId: string, content: string, eventId: string, embed?: APIEmbed) {
     const nonce = createHash('sha256').update(eventId).digest('hex').slice(0, 24);
     await this.rest.post(Routes.channelMessages(channelId), {
-      body: { content: content.slice(0, 2000), allowed_mentions: { parse: [] }, nonce, enforce_nonce: true },
+      body: {
+        ...(embed ? { embeds: [embed] } : { content: content.slice(0, 2000) }),
+        allowed_mentions: { parse: [] },
+        nonce,
+        enforce_nonce: true,
+      },
     });
   }
 }
 export async function deliverEvent(db: PrismaClient, port: NotificationPort, eventId: string) {
   const event = await db.outboxEvent.findUnique({ where: { id: eventId } });
   if (!event || event.deliveredAt) return;
+  if (event.type === 'audit.created') {
+    const payload = event.payload as { auditId: string };
+    const [audit, settings] = await Promise.all([
+      db.auditLog.findFirst({ where: { id: payload.auditId, guildId: event.guildId } }),
+      db.domainRecord.findUnique({
+        where: { guildId_kind_key: { guildId: event.guildId, kind: 'settings', key: 'logs' } },
+      }),
+    ]);
+    const config = settings?.data as { enabled?: boolean; channelId?: string } | undefined;
+    if (audit && config?.enabled && config.channelId)
+      await port.send(config.channelId, `Registro: ${audit.action}`, event.id, {
+        color: 0xc2f970,
+        title: 'Dev Community · Registro de atividade',
+        fields: [
+          { name: 'Ação', value: audit.action.slice(0, 200) },
+          { name: 'Responsável', value: audit.actorId, inline: true },
+          { name: 'Referência', value: audit.targetId.slice(0, 200), inline: true },
+          { name: 'Resultado', value: audit.result },
+        ],
+        timestamp: audit.createdAt.toISOString(),
+        footer: { text: `Auditoria ${audit.id}` },
+      });
+  }
   if (['challenge.published', 'challenge.closed'].includes(event.type)) {
     const { challengeId } = event.payload as { challengeId: string };
     const c = await db.challenge.findUniqueOrThrow({

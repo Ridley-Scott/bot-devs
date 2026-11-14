@@ -23,7 +23,7 @@ export function buildApi(checkDependencies: () => Promise<void>) {
       error instanceof DomainError
         ? error.code === 'UNAUTHENTICATED'
           ? 401
-          : ['FORBIDDEN', 'CSRF'].includes(error.code)
+          : ['FORBIDDEN', 'PANEL_FORBIDDEN', 'CSRF'].includes(error.code)
             ? 403
             : 400
         : error instanceof z.ZodError
@@ -32,6 +32,7 @@ export function buildApi(checkDependencies: () => Promise<void>) {
             ? httpStatus
             : 500;
     return reply.code(status).send({
+      code: error instanceof DomainError ? error.code : undefined,
       error: status === 429 ? 'Muitas requisições. Aguarde antes de tentar novamente.' : friendlyError(error),
     });
   });

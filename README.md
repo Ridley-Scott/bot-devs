@@ -98,7 +98,7 @@ Use `arquivo` para enviar PNG, JPEG, GIF ou WebP. Pelo painel, podem ser enviado
 
 `/bot personalizar confirmar: true dados: {"nickname":"Bot da comunidade"}` muda o apelido local. `{"username":"Novo nome"}` muda o nome global. Use `arquivo` para a foto global ou `{"avatar":null}` para removê-la. Nome/foto globais exigem o ID do operador em `BOT_OWNER_IDS`; o Discord também limita a frequência dessas alterações.
 
-`/staff configurar confirmar: true dados: {"communicationsRoleIds":["ID"],"roleManagerRoleIds":["ID"],"moderatorRoleIds":[]}` organiza as funções internas. A configuração não concede permissões administrativas Discord. Moderadores continuam precisando das permissões Discord de cada punição. Os campos de comunicação e gestão de cargos autorizam suas APIs específicas. O painel administrativo geral exige Gerenciar Servidor; os comandos também permitem delegação por função.
+`/staff configurar confirmar: true dados: {"communicationsRoleIds":["ID"],"roleManagerRoleIds":["ID"],"moderatorRoleIds":[]}` organiza as funções internas. A configuração não concede permissões administrativas Discord. Moderadores continuam precisando das permissões Discord de cada punição. Os campos de comunicação e gestão de cargos autorizam suas APIs específicas. O painel exige login e cargos definidos pelo dono em **Acesso ao painel**; o dono do servidor e os IDs em `BOT_OWNER_IDS` mantêm acesso, com a associação ao servidor verificada. Os comandos também permitem delegação por função.
 
 `/cargos criar confirmar: true dados: {"name":"TypeScript","color":"#3178C6"}` cria um cargo cosmético. Adicionar/remover usa `roleId` e `userId`. Exclusão exige administrador. Cargos privilegiados e hierarquia insuficiente são recusados.
 

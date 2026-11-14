@@ -1,13 +1,17 @@
-import { beforeAll, afterAll, test, expect } from 'vitest';
+import { beforeAll, afterAll, test, expect, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { testDatabase, manager, member, config, draft } from './database.js';
 import { ChallengeService } from '../packages/core/src/service.js';
 import { buildApi } from '../apps/api/src/app.js';
 import { registerDashboard } from '../apps/api/src/dashboard.js';
+import { CommunityRouter, DiscordGateway, Kernel } from '@dev/core';
 let fixture: Awaited<ReturnType<typeof testDatabase>>, app: ReturnType<typeof buildApi>;
 const secret = 'a-test-session-cookie-never-used-in-production',
-  csrf = 'test-csrf-token';
+  csrf = `test-csrf-token.${createHash('sha256').update('lightMyRequest').digest('hex')}`;
 const newGuild = '77777777777777777';
+const panelRole = '88888888888888888';
+let currentRoles: string[] = [];
+const patchDiscord = vi.fn(async () => ({}));
 beforeAll(async () => {
   fixture = await testDatabase();
   await new ChallengeService(fixture.db).configure(manager, config, true);
@@ -20,19 +24,30 @@ beforeAll(async () => {
     },
   });
   app = buildApi(async () => {});
-  await registerDashboard(app, fixture.db, {
-    actor: async (guildId, userId) =>
-      [manager.guildId, newGuild].includes(guildId)
-        ? { ...manager, guildId, userId }
-        : { ...member, guildId, userId },
-    dashboardGuilds: async () => [
-      { id: manager.guildId, name: 'Comunidade configurada' },
-      { id: newGuild, name: 'Novo servidor no Discord' },
-      { id: '66666666666666666', name: 'Servidor sem permissão' },
-    ],
-    dashboardGuild: async () => ({ name: 'Comunidade', memberCount: 42 }),
-    dashboardChannels: async () => [{ id: config.channelId, name: 'desafios' }],
-  });
+  const gateway = new DiscordGateway('test-token', fixture.db);
+  gateway.assertChannel = async () => ({}) as never;
+  gateway.safeRole = async () => ({}) as never;
+  gateway.self = async () => '99999999999999999';
+  gateway.rest.patch = patchDiscord as never;
+  await registerDashboard(
+    app,
+    fixture.db,
+    {
+      actor: async (guildId, userId) =>
+        [manager.guildId, newGuild].includes(guildId) && userId === manager.userId
+          ? { ...manager, guildId, userId, owner: true }
+          : { ...member, guildId, userId, roles: currentRoles, owner: false },
+      dashboardGuilds: async () => [
+        { id: manager.guildId, name: 'Comunidade configurada' },
+        { id: newGuild, name: 'Novo servidor no Discord' },
+        { id: '66666666666666666', name: 'Servidor sem permissão' },
+      ],
+      dashboardGuild: async () => ({ name: 'Comunidade', memberCount: 42 }),
+      dashboardChannels: async () => [{ id: config.channelId, name: 'desafios' }],
+      dashboardRoles: async () => [{ id: panelRole, name: 'Equipe do painel' }],
+    },
+    new CommunityRouter(new Kernel(fixture.db), gateway),
+  );
 });
 afterAll(async () => {
   await app?.close();
@@ -92,8 +107,8 @@ test('Painel descobre servidores antes da configuração e mantém o filtro de p
   const response = await app.inject({ url: '/api/guilds', cookies: { session: secret } });
   expect(response.statusCode).toBe(200);
   expect(response.json()).toEqual([
-    { id: manager.guildId, name: 'Comunidade configurada', admin: true, configured: true },
-    { id: newGuild, name: 'Novo servidor no Discord', admin: true, configured: false },
+    { id: manager.guildId, name: 'Comunidade configurada', admin: true, owner: true, configured: true },
+    { id: newGuild, name: 'Novo servidor no Discord', admin: true, owner: true, configured: false },
   ]);
   expect(await fixture.db.guild.findUnique({ where: { id: newGuild } })).toBeNull();
   const settings = await app.inject({
@@ -155,9 +170,116 @@ test('Painel calcula métricas atuais sem depender do snapshot do worker', async
   expect(outsider.statusCode).toBe(403);
 });
 
+test('Cargo do painel é verificado novamente a cada requisição, sem dar privilégios administrativos', async () => {
+  const cookie = 'panel-role-session';
+  await fixture.db.oAuthSession.create({
+    data: {
+      id: createHash('sha256').update(cookie).digest('hex'),
+      userId: member.userId,
+      csrf,
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  const request = { url: `/api/guilds/${manager.guildId}/analytics`, cookies: { session: cookie } };
+  expect((await app.inject(request)).statusCode).toBe(403);
+  const save = await app.inject({
+    method: 'PUT',
+    url: `/api/guilds/${manager.guildId}/access`,
+    cookies: { session: secret },
+    headers: { origin: 'http://localhost:3000', 'x-csrf-token': csrf },
+    payload: { roleIds: [panelRole], confirm: true },
+  });
+  expect(save.statusCode).toBe(200);
+  currentRoles = [panelRole];
+  expect((await app.inject(request)).statusCode).toBe(200);
+  expect((await app.inject({ ...request, url: `/api/guilds/${manager.guildId}/access` })).statusCode).toBe(
+    403,
+  );
+  const promote = await app.inject({
+    method: 'PATCH',
+    url: `/api/guilds/${manager.guildId}/settings`,
+    cookies: { session: cookie },
+    headers: { origin: 'http://localhost:3000', 'x-csrf-token': csrf },
+    payload: { settings: config, confirm: true },
+  });
+  expect(promote.statusCode).toBe(403);
+  currentRoles = [];
+  expect((await app.inject(request)).statusCode).toBe(403);
+  expect(
+    (await app.inject({ url: `/api/guilds/${manager.guildId}/analytics`, cookies: { session: secret } }))
+      .statusCode,
+  ).toBe(200);
+});
+
+test('Configurações e identidade editadas no painel são persistidas e auditadas', async () => {
+  for (const [module, settings] of [
+    ['levels', { base: 150, roles: [] }],
+    ['moderation', { enabled: true, words: ['spamteste'] }],
+    ['logs', { enabled: true, channelId: config.channelId }],
+  ] as const) {
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/guilds/${manager.guildId}/settings`,
+      cookies: { session: secret },
+      headers: { origin: 'http://localhost:3000', 'x-csrf-token': csrf },
+      payload: { module, settings, confirm: true },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+  }
+  const settings = await app.inject({
+    url: `/api/guilds/${manager.guildId}/settings`,
+    cookies: { session: secret },
+  });
+  expect(
+    settings.json().modules.find((item: { key: string }) => item.key === 'moderation').data,
+  ).toMatchObject({ enabled: true, words: ['spamteste'] });
+  const identity = await app.inject({
+    method: 'PATCH',
+    url: `/api/guilds/${manager.guildId}/bot-profile`,
+    cookies: { session: secret },
+    headers: { origin: 'http://localhost:3000', 'x-csrf-token': csrf },
+    payload: { nickname: 'Dev atualizado', confirm: true },
+  });
+  expect(identity.statusCode, identity.body).toBe(200);
+  expect(patchDiscord).toHaveBeenCalledWith(expect.any(String), { body: { nick: 'Dev atualizado' } });
+  expect(await fixture.db.auditLog.count({ where: { action: 'bot.profile_updated' } })).toBe(1);
+});
+
+test('Sessão exige o mesmo navegador, expira por inatividade e protege a página inicial', async () => {
+  expect((await app.inject('/')).statusCode).toBe(302);
+  expect((await app.inject('/login')).body).toContain('Entrar com Discord');
+  expect(
+    (
+      await app.inject({
+        url: '/api/bootstrap',
+        cookies: { session: secret },
+        headers: { 'user-agent': 'outro navegador' },
+      })
+    ).statusCode,
+  ).toBe(401);
+  const old = 'idle-expired-session';
+  await fixture.db.oAuthSession.create({
+    data: {
+      id: createHash('sha256').update(old).digest('hex'),
+      userId: manager.userId,
+      csrf,
+      expiresAt: new Date(Date.now() + 3600000),
+      updatedAt: new Date(Date.now() - 16 * 60000),
+    },
+  });
+  expect((await app.inject({ url: '/api/bootstrap', cookies: { session: old } })).statusCode).toBe(401);
+  const utf8 = await app.inject({
+    method: 'POST',
+    url: '/auth/logout',
+    cookies: { session: secret },
+    headers: { origin: 'http://localhost:3000', 'x-csrf-token': 'é'.repeat(csrf.length) },
+  });
+  expect(utf8.statusCode).toBe(403);
+});
+
 test('OAuth rejeita state errado, frontend não contém credenciais e sessão pode ser revogada', async () => {
   expect((await app.inject('/auth/callback?state=bad&code=bad')).statusCode).toBe(403);
-  const html = await app.inject('/');
+  const html = await app.inject({ url: '/', cookies: { session: secret } });
   expect(html.statusCode).toBe(200);
   expect(html.body).toContain('Dev Community');
   expect(html.headers['content-security-policy']).toContain("frame-ancestors 'none'");

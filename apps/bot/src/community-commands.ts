@@ -118,6 +118,7 @@ function options<T extends SlashCommandBuilder | SlashCommandSubcommandBuilder>(
   );
   return builder;
 }
+commandCatalog.batalha = commandCatalog.battle!;
 export const communityCommands = Object.entries(commandCatalog).map(([name, actions]) => {
   const builder = new SlashCommandBuilder()
     .setName(name)

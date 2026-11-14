@@ -1,4 +1,6 @@
+import { renderSettings } from './settings.js';
 const $ = (id) => document.getElementById(id);
+let readSettings = () => ({});
 const pages = [
   ['overview', 'Visão geral', '◫', 'WORKSPACE'],
   ['members', 'Membros', '♧'],
@@ -17,6 +19,7 @@ const pages = [
   ['communications', 'Mensagens e embeds', '✉'],
   ['identity', 'Identidade do bot', '◐'],
   ['staff', 'Equipe e staff', '♧'],
+  ['access', 'Acesso ao painel', '⌑'],
   ['roles', 'Gerenciar cargos', '⚑'],
   ['audit', 'Auditoria', '≡'],
   ['settings', 'Configurações', '⚙'],
@@ -43,6 +46,9 @@ async function api(path, options = {}) {
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...options.headers },
   });
   const data = await response.json();
+  if (response.status === 401 || data.code === 'PANEL_FORBIDDEN') {
+    location.assign(`/login?${response.status === 401 ? 'expired' : 'denied'}=1`);
+  }
   if (!response.ok) throw Error(data.error ?? 'Não foi possível carregar.');
   return data;
 }
@@ -341,10 +347,27 @@ async function navigate(next) {
   $('overview').classList.toggle('hidden', page !== 'overview');
   $('welcome').classList.toggle('hidden', authenticated || demo || page !== 'overview');
   $('settings').classList.toggle('hidden', page !== 'settings');
-  const customPages = ['communications', 'identity', 'staff', 'roles'];
+  const owner = guilds.find((guild) => guild.id === guildId)?.owner;
+  document.querySelector('[data-page="access"]').classList.toggle('hidden', !owner && !demo);
+  const customPages = ['communications', 'identity', 'staff', 'roles', 'access'];
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    $('primary').classList.add('hidden');
+    if (page === 'access' && authenticated && guildId && !demo) {
+      try {
+        const settings = await api(`/api/guilds/${guildId}/access`);
+        $('access-roles').replaceChildren(
+          ...settings.roles.map((role) => {
+            const option = new Option(role.name, role.id);
+            option.selected = settings.roleIds.includes(role.id);
+            return option;
+          }),
+        );
+      } catch (error) {
+        toast(error.message);
+      }
+    }
     if (page === 'staff' && authenticated && guildId && !demo) {
       try {
         const cfg = await api(`/api/guilds/${guildId}/staff`);
@@ -402,7 +425,7 @@ async function navigate(next) {
       rows = [];
       renderMetrics(null);
       if (page === 'settings') {
-        $('settings-json').value = '{}';
+        $('settings-fields').replaceChildren();
       }
     }
     $('updated').textContent = demo
@@ -419,17 +442,9 @@ async function navigate(next) {
 }
 function showSettings() {
   const module = $('settings-module').value;
-  $('settings-channel-label').classList.toggle('hidden', module !== 'base');
-  $('settings-channel').replaceChildren(
-    new Option('Selecione um canal', ''),
-    ...(settings.channels ?? []).map((channel) => new Option(`#${channel.name}`, channel.id)),
-  );
-  $('settings-channel').value = settings.base.channelId ?? '';
-  $('settings-json').value = JSON.stringify(
-    module === 'base' ? settings.base : (settings.modules.find((m) => m.key === module)?.data ?? {}),
-    null,
-    2,
-  );
+  const current =
+    module === 'base' ? settings.base : (settings.modules.find((m) => m.key === module)?.data ?? {});
+  readSettings = renderSettings($('settings-fields'), module, current, settings);
   $('settings-confirm').checked = false;
 }
 async function login() {
@@ -452,15 +467,6 @@ $('guild').onchange = () => {
   navigate(page);
 };
 $('settings-module').onchange = showSettings;
-$('settings-channel').onchange = () => {
-  try {
-    const config = JSON.parse($('settings-json').value);
-    config.channelId = $('settings-channel').value;
-    $('settings-json').value = JSON.stringify(config, null, 2);
-  } catch {
-    toast('Corrija a configuração JSON antes de selecionar o canal.');
-  }
-};
 document.querySelectorAll('[data-goto]').forEach((b) => (b.onclick = () => navigate(b.dataset.goto)));
 $('primary').onclick = () => {
   if (demo) return toast('Demonstração somente para leitura. Conecte um servidor para criar desafios.');
@@ -501,7 +507,7 @@ $('settings-form').onsubmit = async (e) => {
       method: 'PATCH',
       body: JSON.stringify({
         module: $('settings-module').value,
-        settings: JSON.parse($('settings-json').value),
+        settings: readSettings(),
         confirm: $('settings-confirm').checked,
       }),
     });
@@ -510,6 +516,9 @@ $('settings-form').onsubmit = async (e) => {
       const guild = guilds.find((g) => g.id === guildId);
       if (guild) guild.configured = true;
       $('setup-notice').classList.add('hidden');
+      settings = await api(`/api/guilds/${guildId}/settings`);
+      showSettings();
+    } else {
       settings = await api(`/api/guilds/${guildId}/settings`);
       showSettings();
     }
@@ -521,7 +530,7 @@ $('settings-form').onsubmit = async (e) => {
 $('logout').onclick = async () => {
   try {
     await api('/auth/logout', { method: 'POST', body: '{}' });
-    location.assign('/');
+    location.assign('/login');
   } catch (error) {
     toast(error.message);
   }
@@ -557,6 +566,10 @@ async function boot() {
     try {
       const result = await api('/api/bootstrap');
       authenticated = result.authenticated;
+      if (!authenticated) {
+        location.replace('/login');
+        return;
+      }
       csrf = result.csrf ?? '';
       if (authenticated) {
         $('environment').textContent = 'ONLINE';
@@ -649,6 +662,15 @@ formAction('staff-form', async (data) =>
             .filter(Boolean),
         ]),
       ),
+      confirm: true,
+    }),
+  }),
+);
+formAction('access-form', async () =>
+  api(`/api/guilds/${guildId}/access`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      roleIds: [...$('access-roles').selectedOptions].map((option) => option.value),
       confirm: true,
     }),
   }),
