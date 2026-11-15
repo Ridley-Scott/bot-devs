@@ -18,4 +18,4 @@ compose pull api bot worker migrate
 compose up -d --no-build api bot worker
 compose run --rm --no-deps register
 compose ps
-echo 'Atualizacao aplicada. Entre novamente no site e configure o canal do servidor.'
+echo 'Atualizacao aplicada. Entre novamente no site e ajuste apenas os modulos desejados.'

@@ -8,6 +8,7 @@ import {
   database,
   redisConnection,
   requiredEnv,
+  StickerImports,
 } from '@dev/core';
 import { reconcile } from './scheduler.js';
 import { deliverEvent, DiscordNotifications } from './events.js';
@@ -22,7 +23,9 @@ const port = new DiscordNotifications(new REST({ version: '10' }).setToken(requi
 const worker = new Worker(
   'dev-community',
   async (job) => {
-    if (job.name === 'tick') await service.tick(job.data.guildId, job.data.challengeId);
+    if (job.name === 'stickers')
+      await new StickerImports(router.kernel, router.discord).step(job.data.guildId, job.data.id);
+    else if (job.name === 'tick') await service.tick(job.data.guildId, job.data.challengeId);
     else if (job.name === 'event') {
       await communityEvent(router, job.data.eventId);
       await deliverEvent(db, port, job.data.eventId);

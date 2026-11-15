@@ -174,12 +174,12 @@ export class Kernel {
     actorSchema.parse(a);
     return this.db.$transaction(
       async (tx) => {
-        const rows = await tx.$queryRaw`SELECT id FROM guilds WHERE id=${a.guildId} FOR UPDATE`;
-        requireThat(
-          (rows as unknown[]).length,
-          'NOT_CONFIGURED',
-          'Configure primeiro com /desafio configurar.',
-        );
+        await tx.guild.upsert({
+          where: { id: a.guildId },
+          create: { id: a.guildId, config: configSchema.parse({}) },
+          update: {},
+        });
+        await tx.$queryRaw`SELECT id FROM guilds WHERE id=${a.guildId} FOR UPDATE`;
         const guild = await tx.guild.findUniqueOrThrow({ where: { id: a.guildId } });
         return action(new Context(tx, a, configSchema.parse(guild.config), this.clock()));
       },

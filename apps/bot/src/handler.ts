@@ -62,7 +62,13 @@ export async function handleChallenge(i: ChatInputCommandInteraction, service: C
     let result: unknown;
     switch (sub) {
       case 'configurar': {
-        const config = configSchema.parse(parseJson(s('dados')));
+        const input = parseJson(s('dados'));
+        requireThat(
+          input && typeof input === 'object' && !Array.isArray(input),
+          'INVALID_CONFIG',
+          'Para configurar sem JSON, use /configurar canal:#canal confirmar:true. Cada módulo também pode ser ajustado pelo site.',
+        );
+        const config = configSchema.parse(input);
         requireThat(a.manager, 'FORBIDDEN', 'Somente gestores podem configurar o servidor.');
         await checkChannel(i, config.channelId);
         for (const roleId of [...config.mentorRoleIds, ...config.allowedRoleIds])

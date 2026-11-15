@@ -28,15 +28,12 @@ export class ChallengeService {
     actorSchema.parse(actor);
     return this.db.$transaction(
       async (tx) => {
-        // A persistent row lock serializes all state/reward changes within this guild across processes.
-        const rows = await tx.$queryRaw<
-          { id: string }[]
-        >`SELECT id FROM guilds WHERE id = ${actor.guildId} FOR UPDATE`;
-        requireThat(
-          rows.length,
-          'NOT_CONFIGURED',
-          'Servidor não configurado. Um gestor deve usar /desafio configurar.',
-        );
+        await tx.guild.upsert({
+          where: { id: actor.guildId },
+          create: { id: actor.guildId, config: json(configSchema.parse({})) },
+          update: {},
+        });
+        await tx.$queryRaw`SELECT id FROM guilds WHERE id=${actor.guildId} FOR UPDATE`;
         const guild = await tx.guild.findUniqueOrThrow({ where: { id: actor.guildId } });
         return fn(tx, configSchema.parse(guild.config));
       },
@@ -185,6 +182,11 @@ export class ChallengeService {
   async publish(a: Actor, id: string, publishAt?: Date) {
     this.manager(a);
     return this.inGuild(a, async (tx, config) => {
+      requireThat(
+        config.channelId,
+        'CHANNEL_REQUIRED',
+        'Escolha um canal para publicar desafios. Os outros módulos continuam disponíveis.',
+      );
       const c = await this.challenge(tx, a.guildId, id);
       requireThat(
         c.status === 'DRAFT',

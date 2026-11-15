@@ -120,7 +120,7 @@ test('Comandos antigos orientam para ajuda e servidor novo recebe instrução de
   const fresh = interaction('perfil');
   fresh.i.guildId = '66666666666666666';
   await handleCommunity(fresh.i, router);
-  expect(fresh.replies[0]?.content).toContain('/configurar');
+  expect(fresh.replies[0]?.embeds).toBeTruthy();
 });
 test('Perfil é apresentado com progresso, foto e valores, sem dados privados dos testes', () => {
   const embed = resultEmbed('perfil', { xp: 50, level: 0, progress: 0.5, tests: ['segredo'] }, user as never);

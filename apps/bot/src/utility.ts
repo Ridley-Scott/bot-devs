@@ -194,7 +194,7 @@ export async function handleUtility(i: ChatInputCommandInteraction, service: Cha
             ...embed,
             title: 'Dev Community · Ajuda',
             description:
-              '**Comece aqui**\nUm gestor usa `/configurar canal:#desafios confirmar:true` uma vez.\n\n**Perfil e economia**\n`/perfil` · `/daily` · `/coins` · `/ranking` · `/loja abrir`\n\n**Comunidade**\n`/desafio` · `/battle` · `/batalha` · `/squad` · `/evento` · `/duvida`\n\n**Social**\n`/avatar` · `/userinfo` · `/serverinfo` · `/abracar` · `/beijar` · `/tapa` · `/ship` · `/moeda` · `/dado`\n\n**Equipe**\n`/mensagem` · `/mod` · `/ticket` · `/cargos`\nNo site, o dono configura os cargos em **Acesso ao painel**.',
+              '**Comece aqui**\nCada módulo funciona de forma independente. Para publicar desafios, escolha um canal pelo site ou use `/configurar`.\n\n**Perfil e economia**\n`/perfil` · `/daily` · `/coins` · `/ranking` · `/loja abrir`\n\n**Comunidade**\n`/desafio` · `/battle` · `/batalha` · `/squad` · `/evento` · `/duvida`\n\n**Social**\n`/avatar` · `/userinfo` · `/serverinfo` · `/abracar` · `/beijar` · `/tapa` · `/ship` · `/moeda` · `/dado`\n\n**Equipe**\n`/mensagem` · `/mod` · `/ticket` · `/cargos`\nNo site, o dono configura os cargos em **Acesso ao painel**.',
           },
         ],
         allowedMentions: { parse: [] },
@@ -228,11 +228,11 @@ export async function handleUtility(i: ChatInputCommandInteraction, service: Cha
     );
     const prior = await service.db.guild.findUnique({ where: { id: i.guildId } });
     requireThat(
-      !prior,
+      !prior || !(prior.config as { channelId?: string }).channelId,
       'ALREADY_CONFIGURED',
       'Este servidor já foi configurado. Ajuste-o pelo painel ou /desafio configurar; seus dados foram preservados.',
     );
-    await service.configure(a, { channelId: channel.id }, true);
+    await service.configure(a, { ...((prior?.config as object) ?? {}), channelId: channel.id }, true);
     await i.editReply({
       content:
         'Servidor configurado. Agora use /perfil, /daily ou /ajuda. No painel, escolha os cargos em Acesso ao painel.',

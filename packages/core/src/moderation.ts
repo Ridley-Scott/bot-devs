@@ -31,6 +31,9 @@ export const automodSchema = z
     floodCount: z.number().int().min(3).max(30).default(6),
     mentionLimit: z.number().int().min(1).max(30).default(5),
     blockInvites: z.boolean().default(true),
+    blockEveryone: z.boolean().default(true),
+    maxLinks: z.number().int().min(0).max(30).default(5),
+    capsPercent: z.number().int().min(0).max(100).default(85),
     words: z.array(z.string().min(2).max(80)).max(100).default([]),
     blockedDomains: z.array(z.string().min(3).max(100)).max(100).default([]),
     excludedRoles: z.array(snowflake).max(50).default([]),
@@ -148,11 +151,21 @@ export class ModerationService {
       const reasons = [];
       if (count >= config.floodCount) reasons.push('flood');
       if (input.mentions > config.mentionLimit) reasons.push('mentions');
+      if (config.blockEveryone && /@(everyone|here)\b/.test(input.content)) reasons.push('mass_mention');
+      const letters = input.content.match(/[A-Za-zÀ-ÿ]/g) ?? [];
+      if (
+        config.capsPercent &&
+        letters.length >= 20 &&
+        (letters.filter((letter) => letter === letter.toUpperCase()).length / letters.length) * 100 >=
+          config.capsPercent
+      )
+        reasons.push('caps');
       if (config.blockInvites && /discord(?:\.gg|\.com\/invite)\//i.test(input.content))
         reasons.push('invite');
       if (config.words.some((w) => input.content.toLowerCase().includes(w.toLowerCase())))
         reasons.push('word');
       const urls = input.content.match(/https?:\/\/[^\s<>]+/g) ?? [];
+      if (urls.length > config.maxLinks) reasons.push('links');
       if (
         urls.some((u) => {
           try {

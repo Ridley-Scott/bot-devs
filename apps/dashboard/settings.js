@@ -15,7 +15,7 @@ export const settingsFields = {
     choice('channelId', 'Canal privado de logs', 'textChannels'),
   ],
   base: [
-    choice('channelId', 'Canal de desafios', 'textChannels'),
+    choice('channelId', 'Canal de desafios · opcional', 'textChannels', false, true),
     text('timezone', 'Fuso horário', 'America/Sao_Paulo'),
     text('dailyTime', 'Horário do desafio diário', '09:00', 'time'),
     text('weeklyTime', 'Horário do desafio semanal', '09:00', 'time'),
@@ -78,6 +78,9 @@ export const settingsFields = {
     },
   ],
   moderation: [
+    toggle('blockEveryone', 'Bloquear menções a todos', true),
+    number('maxLinks', 'Links por mensagem', 5, 0, 30),
+    number('capsPercent', 'Limite de maiúsculas · % (zero desativa)', 85, 0, 100),
     toggle('enabled', 'Ativar moderação automática'),
     toggle('blockInvites', 'Bloquear convites de outros servidores', true),
     number('floodCount', 'Limite de mensagens repetidas', 6, 3, 30),

@@ -17,3 +17,4 @@ export * from './discord.js';
 export * from './router.js';
 export * from './administration.js';
 export * from './audit.js';
+export * from './stickers.js';

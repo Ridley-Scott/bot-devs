@@ -162,6 +162,7 @@
               <p>Revise os valores antes de confirmar. Toda alteração fica na auditoria.</p>
             </div>
           </div>
+          <div id="settings-modules" class="module-grid"></div>
           <form id="settings-form">
             <label
               >Módulo<select id="settings-module">
@@ -181,6 +182,36 @@
               aplicação neste servidor.</label
             ><button class="button accent" type="submit">Salvar configurações</button>
           </form>
+        </section>
+        <section class="panel settings hidden" id="stickers-panel">
+          <div class="panel-title">
+            <div>
+              <h2>Seu pacote de figurinhas</h2>
+              <p>
+                Uma figurinha por vez, com fila e progresso. Pode fechar o painel: o envio continua no
+                servidor.
+              </p>
+            </div>
+          </div>
+          <form id="stickers-form">
+            <label class="upload-zone"
+              >Escolha um pacote ZIP<input
+                id="stickers-zip"
+                type="file"
+                accept=".zip,application/zip"
+                required
+            /></label>
+            <p>
+              ZIP até 10 MB. Até 50 PNG, APNG ou GIF de 320 × 320 e 512 KB cada. Animações de até 5 segundos.
+              O servidor precisa ter vagas e o bot precisa de Criar expressões.
+            </p>
+            <label class="checkbox"
+              ><input type="checkbox" required />Confirmo o envio das figurinhas para este servidor.</label
+            >
+            <button class="button accent">Importar pacote</button>
+            <button type="button" class="button ghost" id="stickers-refresh">Atualizar progresso</button>
+          </form>
+          <div id="stickers-progress" aria-live="polite"></div>
         </section>
         <section class="panel settings hidden" id="communications-panel">
           <div class="panel-title">

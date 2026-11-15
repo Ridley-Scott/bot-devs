@@ -25,7 +25,7 @@ describe('Parte 01 com Prisma e PostgreSQL embarcado', () => {
     return c.id;
   }
   test('configuração ausente e permissões negadas', async () => {
-    await expect(service.progress(member)).rejects.toMatchObject({ code: 'NOT_CONFIGURED' });
+    await expect(service.progress(member)).resolves.toBeDefined();
     await expect(service.configure(member, config, true)).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await service.configure(manager, config, true);
     await expect(service.create(member, draft(now))).rejects.toMatchObject({ code: 'FORBIDDEN' });

@@ -2,6 +2,20 @@ import type { Queue } from 'bullmq';
 import type { PrismaClient } from '@prisma/client';
 
 export async function reconcile(db: PrismaClient, queue: Queue, now = Date.now()) {
+  for (const batch of await db.domainRecord.findMany({
+    where: { kind: 'sticker_import', status: 'ACTIVE', expiresAt: { lte: new Date(now) } },
+    select: { key: true, guildId: true },
+    take: 50,
+  }))
+    await queue.add(
+      'stickers',
+      { id: batch.key, guildId: batch.guildId },
+      {
+        jobId: `stickers-${batch.key}-${Math.floor(now / 15000)}`,
+        removeOnComplete: true,
+        removeOnFail: 100,
+      },
+    );
   for (const guild of await db.guild.findMany({ select: { id: true } }))
     await queue.add(
       'maintenance',

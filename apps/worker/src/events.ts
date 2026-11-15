@@ -108,7 +108,7 @@ export async function deliverEvent(db: PrismaClient, port: NotificationPort, eve
       'automod.raid': 'Aumento de entradas detectado; confira a moderação',
       'inventory.item_expired': 'Um item temporário expirou',
     };
-    await port.send(channelId, labels[event.type], event.id);
+    if (channelId) await port.send(channelId, labels[event.type], event.id);
   }
   await db.outboxEvent.update({ where: { id: event.id }, data: { deliveredAt: new Date() } });
 }

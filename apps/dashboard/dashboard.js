@@ -17,6 +17,7 @@ const pages = [
   ['moderation', 'Moderação', '⬡'],
   ['tickets', 'Tickets', '▤'],
   ['communications', 'Mensagens e embeds', '✉'],
+  ['stickers', 'Figurinhas e animações', '✦'],
   ['identity', 'Identidade do bot', '◐'],
   ['staff', 'Equipe e staff', '♧'],
   ['access', 'Acesso ao painel', '⌑'],
@@ -323,10 +324,7 @@ function renderMetrics(data) {
 async function navigate(next) {
   page = next;
   $('sidebar').classList.remove('open');
-  $('setup-notice').classList.toggle(
-    'hidden',
-    demo || !guildId || guilds.find((g) => g.id === guildId)?.configured !== false,
-  );
+  $('setup-notice').classList.add('hidden');
   $('search').value = '';
   document
     .querySelectorAll('.nav-item')
@@ -349,10 +347,11 @@ async function navigate(next) {
   $('settings').classList.toggle('hidden', page !== 'settings');
   const owner = guilds.find((guild) => guild.id === guildId)?.owner;
   document.querySelector('[data-page="access"]').classList.toggle('hidden', !owner && !demo);
-  const customPages = ['communications', 'identity', 'staff', 'roles', 'access'];
+  const customPages = ['communications', 'identity', 'staff', 'roles', 'access', 'stickers'];
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    if (page === 'stickers' && authenticated && guildId && !demo) await refreshStickers();
     $('primary').classList.add('hidden');
     if (page === 'access' && authenticated && guildId && !demo) {
       try {
@@ -409,6 +408,11 @@ async function navigate(next) {
             hintPenalty: 10,
           },
           modules: [],
+          channels: [{ id: '12345678901234567', name: 'desafios', type: 0 }],
+          roles: [
+            { id: '22222222222222222', name: 'Mentores' },
+            { id: '33333333333333333', name: 'Equipe' },
+          ],
         };
         showSettings();
       }
@@ -452,6 +456,9 @@ async function navigate(next) {
 }
 function showSettings() {
   const module = $('settings-module').value;
+  document
+    .querySelectorAll('.module-card')
+    .forEach((card) => card.classList.toggle('selected', card.dataset.module === module));
   const current =
     module === 'base' ? settings.base : (settings.modules.find((m) => m.key === module)?.data ?? {});
   readSettings = renderSettings($('settings-fields'), module, current, settings);
@@ -724,3 +731,86 @@ $('staff-members').onclick = async () => {
   }
 };
 boot();
+
+async function refreshStickers() {
+  try {
+    const batches = await api(`/api/guilds/${guildId}/stickers`);
+    $('stickers-progress').replaceChildren();
+    if (!batches.length) $('stickers-progress').textContent = 'Seus pacotes aparecerão aqui.';
+    for (const batch of batches) {
+      const card = document.createElement('section');
+      card.className = 'import-card';
+      const count = batch.items.filter((item) => item.status !== 'PENDING').length;
+      const title = document.createElement('h3');
+      title.textContent = `${count}/${batch.items.length} processadas · ${batch.status}`;
+      const progress = document.createElement('progress');
+      progress.max = Math.max(1, batch.items.length);
+      progress.value = count;
+      card.append(title, progress);
+      for (const item of batch.items) {
+        const line = document.createElement('p');
+        line.textContent = `${item.name} · ${item.status}${item.error ? ' · ' + item.error : ''}`;
+        card.append(line);
+      }
+      if (['ACTIVE', 'PAUSED'].includes(batch.status)) {
+        const cancel = document.createElement('button');
+        cancel.className = 'button ghost';
+        cancel.textContent = 'Cancelar importação';
+        cancel.onclick = async () => {
+          await api(`/api/guilds/${guildId}/stickers/${batch.id}`, { method: 'DELETE' });
+          await refreshStickers();
+        };
+        card.append(cancel);
+      }
+      $('stickers-progress').append(card);
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+}
+formAction('stickers-form', async () => {
+  const file = $('stickers-zip').files[0];
+  if (!file || file.size > 10 * 1024 * 1024) throw Error('Escolha um ZIP de até 10 MB.');
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const result = await api(`/api/guilds/${guildId}/stickers`, {
+    method: 'POST',
+    body: JSON.stringify({ data, confirm: true }),
+  });
+  await refreshStickers();
+  return result;
+});
+$('stickers-refresh').onclick = refreshStickers;
+setInterval(() => {
+  if (page === 'stickers' && authenticated && guildId && !document.hidden) void refreshStickers();
+}, 5000);
+const moduleDescriptions = {
+  base: 'Canal, horários e recompensas',
+  levels: 'Experiência e cargos automáticos',
+  questions: 'Ajuda e mentoria',
+  ai: 'Canais e limites do assistente',
+  moderation: 'Proteção e regras do servidor',
+  tickets: 'Atendimento privado',
+  reputation: 'Reconhecimento da comunidade',
+  logs: 'Histórico de atividades no Discord',
+};
+for (const option of $('settings-module').options) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'module-card';
+  button.dataset.module = option.value;
+  const title = document.createElement('strong');
+  title.textContent = option.text;
+  const description = document.createElement('span');
+  description.textContent = moduleDescriptions[option.value];
+  button.append(title, description);
+  button.onclick = () => {
+    $('settings-module').value = option.value;
+    showSettings();
+  };
+  $('settings-modules').append(button);
+}

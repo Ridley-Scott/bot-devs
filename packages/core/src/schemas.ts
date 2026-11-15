@@ -14,7 +14,7 @@ export type Actor = z.infer<typeof actorSchema>;
 
 export const configSchema = z
   .object({
-    channelId: snowflake,
+    channelId: snowflake.or(z.literal('')).default(''),
     timezone: z
       .string()
       .max(80)

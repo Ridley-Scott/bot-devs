@@ -12,11 +12,6 @@ export async function handleCommunity(i: ChatInputCommandInteraction, router: Co
       'Este comando está desatualizado. Use /ajuda para consultar os comandos disponíveis.',
     );
     const actor = await router.discord.actor(i.guildId, i.user.id);
-    requireThat(
-      await router.kernel.db.guild.findUnique({ where: { id: i.guildId } }),
-      'NOT_CONFIGURED',
-      'Primeiro, um gestor deve usar /configurar canal:#desafios confirmar:true. Depois os comandos da comunidade ficam disponíveis.',
-    );
     const raw = i.options.getString('dados');
     let d: Record<string, unknown> = {};
     if (raw) {

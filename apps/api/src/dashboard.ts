@@ -12,6 +12,7 @@ import {
   requireThat,
   configSchema,
   recordAudit,
+  StickerImports,
   admin,
   type Actor,
   type CommunityRouter,
@@ -257,11 +258,11 @@ export async function registerDashboard(
       'INVALID_ROLE',
       'Escolha cargos existentes; @everyone não pode liberar o painel.',
     );
-    requireThat(
-      await db.guild.findUnique({ where: { id: a.guildId } }),
-      'NOT_CONFIGURED',
-      'Configure primeiro o canal do servidor.',
-    );
+    await db.guild.upsert({
+      where: { id: a.guildId },
+      create: { id: a.guildId, config: configSchema.parse({}) },
+      update: {},
+    });
     const data = { roleIds: [...new Set(input.roleIds)] };
     const before = await access.settings(a.guildId);
     await db.$transaction(async (tx) => {
@@ -281,6 +282,45 @@ export async function registerDashboard(
       });
     });
     return { ok: true, ...data };
+  });
+  app.post('/api/guilds/:guildId/stickers', { bodyLimit: 15 * 1024 * 1024 }, async (req) => {
+    const a = await actor(req, true);
+    admin(a);
+    requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
+    const input = z
+      .object({ data: z.string().max(14 * 1024 * 1024), confirm: z.literal(true) })
+      .strict()
+      .parse(req.body);
+    return new StickerImports(router.kernel, router.discord).create(a, Buffer.from(input.data, 'base64'));
+  });
+  app.get('/api/guilds/:guildId/stickers', async (req) => {
+    const a = await actor(req);
+    admin(a);
+    const rows = await db.domainRecord.findMany({
+      where: { guildId: a.guildId, kind: 'sticker_import' },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+    });
+    return rows.map((row) => {
+      const data = row.data as {
+        items: { name: string; status: string; error?: string; stickerId?: string }[];
+      };
+      return {
+        id: row.key,
+        status: row.status,
+        items: data.items.map(({ name, status, error, stickerId }) => ({ name, status, error, stickerId })),
+      };
+    });
+  });
+  app.delete('/api/guilds/:guildId/stickers/:id', async (req) => {
+    const a = await actor(req, true);
+    admin(a);
+    const id = z.object({ id: z.uuid() }).passthrough().parse(req.params).id;
+    await db.domainRecord.updateMany({
+      where: { guildId: a.guildId, kind: 'sticker_import', key: id, status: { in: ['ACTIVE', 'PAUSED'] } },
+      data: { status: 'CANCELLED', data: { items: [] } },
+    });
+    return { ok: true };
   });
   app.get('/api/guilds/:guildId/settings', async (req) => {
     const a = await actor(req);
