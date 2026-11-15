@@ -194,6 +194,12 @@
             </div>
           </div>
           <form id="stickers-form">
+            <label
+              >O que você está importando?<select id="import-target">
+                <option value="emoji">Emojis · pacotes do Emoji.gg</option>
+                <option value="sticker">Figurinhas do servidor</option>
+              </select></label
+            >
             <label class="upload-zone"
               >Escolha um pacote ZIP<input
                 id="stickers-zip"
@@ -202,8 +208,9 @@
                 required
             /></label>
             <p>
-              ZIP até 10 MB. Até 50 PNG, APNG ou GIF de 320 × 320 e 512 KB cada. Animações de até 5 segundos.
-              O servidor precisa ter vagas e o bot precisa de Criar expressões.
+              ZIP até 10 MB. Até 50 PNG, JPG, WebP ou GIF. Imagens estáticas são ajustadas automaticamente
+              para o formato escolhido. Animações de até 5 segundos. O servidor precisa ter vagas e o bot
+              precisa de Criar expressões.
             </p>
             <label class="checkbox"
               ><input type="checkbox" required />Confirmo o envio das figurinhas para este servidor.</label

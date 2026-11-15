@@ -779,7 +779,7 @@ formAction('stickers-form', async () => {
   });
   const result = await api(`/api/guilds/${guildId}/stickers`, {
     method: 'POST',
-    body: JSON.stringify({ data, confirm: true }),
+    body: JSON.stringify({ data, target: $('import-target').value, confirm: true }),
   });
   await refreshStickers();
   return result;
@@ -813,4 +813,83 @@ for (const option of $('settings-module').options) {
     showSettings();
   };
   $('settings-modules').append(button);
+}
+
+// Native controls keep the application state; the visible picker uses the panel style.
+const guildNative = $('guild');
+const guildPicker = document.createElement('div');
+guildPicker.className = 'guild-picker';
+const guildToggle = document.createElement('button');
+guildToggle.type = 'button';
+guildToggle.className = 'guild-toggle';
+guildToggle.setAttribute('aria-expanded', 'false');
+const guildMenu = document.createElement('div');
+guildMenu.className = 'guild-menu hidden';
+guildMenu.setAttribute('role', 'listbox');
+guildPicker.append(guildToggle, guildMenu);
+guildNative.after(guildPicker);
+guildNative.classList.add('native-hidden');
+function syncGuildPicker() {
+  guildToggle.textContent = `${guildNative.selectedOptions[0]?.textContent ?? 'Escolha um servidor'} ▾`;
+  guildMenu.replaceChildren(
+    ...[...guildNative.options].map((option) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(option.selected));
+      button.textContent = option.textContent;
+      button.onclick = () => {
+        guildNative.value = option.value;
+        guildNative.dispatchEvent(new Event('change'));
+        guildMenu.classList.add('hidden');
+        guildToggle.setAttribute('aria-expanded', 'false');
+        syncGuildPicker();
+      };
+      return button;
+    }),
+  );
+}
+guildToggle.onclick = () => {
+  guildMenu.classList.toggle('hidden');
+  guildToggle.setAttribute('aria-expanded', String(!guildMenu.classList.contains('hidden')));
+};
+document.addEventListener('click', (event) => {
+  if (!guildPicker.contains(event.target)) {
+    guildMenu.classList.add('hidden');
+    guildToggle.setAttribute('aria-expanded', 'false');
+  }
+});
+guildPicker.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    guildMenu.classList.add('hidden');
+    guildToggle.focus();
+  }
+});
+new MutationObserver(syncGuildPicker).observe(guildNative, { childList: true });
+syncGuildPicker();
+for (const input of document.querySelectorAll('input[type=file]')) {
+  const picker = document.createElement('div');
+  picker.className = 'file-picker';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button ghost';
+  button.textContent = input.accept.includes('zip')
+    ? 'Selecionar pacote ZIP'
+    : input.multiple
+      ? 'Selecionar imagens'
+      : 'Selecionar imagem';
+  const name = document.createElement('span');
+  name.textContent = 'Nenhum arquivo selecionado';
+  name.setAttribute('aria-live', 'polite');
+  input.before(picker);
+  picker.append(input, button, name);
+  input.classList.add('native-hidden');
+  button.onclick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    input.click();
+  };
+  input.addEventListener('change', () => {
+    name.textContent = [...input.files].map((file) => file.name).join(', ') || 'Nenhum arquivo selecionado';
+  });
 }

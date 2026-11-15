@@ -17,5 +17,9 @@ echo "Backup verificado: $backup"
 compose pull api bot worker migrate
 compose up -d --no-build api bot worker
 compose run --rm --no-deps register
+if ! grep -q '^PUBLIC_SITE_URL=' .env.production; then
+  compose exec -T api cat /app/install/split-site.sh > split-site.sh
+  sh split-site.sh
+fi
 compose ps
 echo 'Atualizacao aplicada. Entre novamente no site e ajuste apenas os modulos desejados.'

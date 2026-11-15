@@ -1,11 +1,12 @@
 import yauzl from 'yauzl';
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { PermissionFlagsBits as P, Routes } from 'discord.js';
 import { Kernel, toJson, admin } from './kernel.js';
 import { requireThat, friendlyError, DomainError, type Actor } from './schemas.js';
 import type { DiscordGateway } from './discord.js';
 export type StickerFile = { name: string; data?: string; status: string; error?: string; stickerId?: string };
-type ImportData = { actorId: string; items: StickerFile[]; attempts: number };
+type ImportData = { actorId: string; items: StickerFile[]; attempts: number; target?: 'emoji' | 'sticker' };
 export function unpackStickers(buffer: Buffer): Promise<StickerFile[]> {
   requireThat(buffer.length <= 10 * 1024 * 1024, 'ZIP_LIMIT', 'ZIP acima de 10 MB.');
   return new Promise((resolve, reject) => {
@@ -31,14 +32,14 @@ export function unpackStickers(buffer: Buffer): Promise<StickerFile[]> {
             'ZIP_INVALID',
             'ZIP contém caminho inválido ou arquivo protegido por senha.',
           );
-          if (/\/$/.test(entry.fileName) || !/\.(png|apng|gif)$/i.test(entry.fileName))
+          if (/\/$/.test(entry.fileName) || !/\.(png|apng|gif|jpg|jpeg|webp)$/i.test(entry.fileName))
             return zip.readEntry();
           requireThat(
             items.length < 50 &&
-              entry.uncompressedSize <= 512 * 1024 &&
+              entry.uncompressedSize <= 1024 * 1024 &&
               (total += entry.uncompressedSize) <= 20 * 1024 * 1024,
             'ZIP_LIMIT',
-            'Use até 50 imagens de no máximo 512 KB cada, total de 20 MB.',
+            'Use até 50 imagens de no máximo 1 MB cada, total de 20 MB.',
           );
           zip.openReadStream(entry, (error, stream) => {
             if (error || !stream) return fail(error);
@@ -47,7 +48,7 @@ export function unpackStickers(buffer: Buffer): Promise<StickerFile[]> {
             stream.on('error', fail);
             stream.on('data', (chunk: Buffer) => {
               size += chunk.length;
-              if (size > 512 * 1024) {
+              if (size > 1024 * 1024) {
                 stream.destroy();
                 fail(new Error('ZIP_LIMIT'));
               } else chunks.push(chunk);
@@ -55,17 +56,6 @@ export function unpackStickers(buffer: Buffer): Promise<StickerFile[]> {
             stream.on('end', () => {
               try {
                 const data = Buffer.concat(chunks);
-                const png =
-                  data.length >= 24 && data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
-                const gif = data.length >= 10 && /^GIF8[79]a$/.test(data.subarray(0, 6).toString());
-                requireThat(png || gif, 'IMAGE_INVALID', 'O ZIP contém imagem inválida.');
-                requireThat(
-                  png
-                    ? data.readUInt32BE(16) === 320 && data.readUInt32BE(20) === 320
-                    : data.readUInt16LE(6) === 320 && data.readUInt16LE(8) === 320,
-                  'IMAGE_SIZE',
-                  'As figurinhas devem ter 320 × 320 pixels.',
-                );
                 const name = entry.fileName
                   .split('/')
                   .at(-1)!
@@ -102,7 +92,7 @@ export class StickerImports {
       'O bot precisa da permissão Criar expressões.',
     );
   }
-  async create(a: Actor, zip: Buffer) {
+  async create(a: Actor, zip: Buffer, target: 'emoji' | 'sticker' = 'sticker') {
     await this.permission(a);
     const items = await unpackStickers(zip);
     requireThat(items.length, 'ZIP_EMPTY', 'Inclua imagens PNG, APNG ou GIF de 320 × 320 no ZIP.');
@@ -118,7 +108,7 @@ export class StickerImports {
           guildId: a.guildId,
           kind: 'sticker_import',
           key: id,
-          data: toJson({ actorId: a.userId, items, attempts: 0 }),
+          data: toJson({ actorId: a.userId, items, attempts: 0, target }),
           status: 'ACTIVE',
           expiresAt: new Date(0),
         },
@@ -146,26 +136,69 @@ export class StickerImports {
     try {
       const actor = await this.discord.actor(guildId, data.actorId);
       await this.permission(actor);
-      const name = `${item.name}_${id.slice(0, 8)}${index}`.slice(0, 30);
-      const existing = (await this.discord.rest.get(Routes.guildStickers(guildId))) as {
+      const rawName = `${item.name}_${id.slice(0, 8)}${index}`.slice(0, 30);
+      const name = data.target === 'emoji' ? rawName.replace(/[^a-zA-Z0-9_]/g, '_') : rawName;
+      const route = data.target === 'emoji' ? Routes.guildEmojis(guildId) : Routes.guildStickers(guildId);
+      const existing = (await this.discord.rest.get(route)) as {
         id: string;
         name: string;
       }[];
       const prior = existing.find((sticker) => sticker.name === name);
-      const sticker =
-        prior ??
-        ((await this.discord.rest.post(Routes.guildStickers(guildId), {
-          appendToFormData: true,
-          body: { name, description: '', tags: '🙂' },
-          files: [
-            {
-              key: 'file',
-              name: `${name}.${item.data?.startsWith('R0lG') ? 'gif' : 'png'}`,
-              data: Buffer.from(item.data!, 'base64'),
-            },
-          ],
-          reason: 'Importação em lote pelo painel',
-        })) as { id: string });
+      let sticker = prior;
+      if (!sticker) {
+        const raw = Buffer.from(item.data!, 'base64');
+        const metadata = await sharp(raw, { animated: true, limitInputPixels: 16000000 })
+          .metadata()
+          .catch(() => {
+            throw new DomainError(
+              'IMAGE_INVALID',
+              'Não foi possível ler esta imagem. Use PNG, JPG, WebP ou GIF válido.',
+            );
+          });
+        requireThat((metadata.pages ?? 1) <= 150, 'IMAGE_LIMIT', 'Animação com quadros demais.');
+        const size = data.target === 'emoji' ? 128 : 320;
+        const animated = (metadata.pages ?? 1) > 1;
+        const apng = metadata.format === 'png' && raw.includes(Buffer.from('acTL'));
+        requireThat(
+          !apng || (data.target !== 'emoji' && metadata.width === 320 && metadata.height === 320),
+          'APNG_SIZE',
+          'Para preservar a animação APNG, use figurinha de 320 × 320; para emoji animado, use GIF.',
+        );
+        if (data.target !== 'emoji' && animated)
+          requireThat(
+            (metadata.delay ?? []).reduce((a, b) => a + b, 0) <= 5000,
+            'ANIMATION_LIMIT',
+            'Figurinhas animadas devem ter até cinco segundos.',
+          );
+        const image = sharp(raw, { animated: true, limitInputPixels: 16000000 }).resize(size, size, {
+          fit: 'contain',
+          background: '#00000000',
+        });
+        const encoded = apng
+          ? raw
+          : await (animated ? image.gif({ effort: 7 }) : image.png({ palette: true, effort: 7 })).toBuffer();
+        requireThat(
+          encoded.length <= (data.target === 'emoji' ? 256 : 512) * 1024,
+          'IMAGE_LIMIT',
+          'A imagem convertida excede o limite do Discord; reduza a animação.',
+        );
+        sticker = (await this.discord.rest.post(
+          route,
+          data.target === 'emoji'
+            ? {
+                body: {
+                  name: name.replace(/[^a-zA-Z0-9_]/g, '_'),
+                  image: `data:image/${animated ? 'gif' : 'png'};base64,${encoded.toString('base64')}`,
+                },
+              }
+            : {
+                appendToFormData: true,
+                body: { name, description: '', tags: '🙂' },
+                files: [{ key: 'file', name: `${name}.${animated ? 'gif' : 'png'}`, data: encoded }],
+                reason: 'Importação pelo painel',
+              },
+        )) as { id: string; name: string };
+      }
       item.stickerId = sticker.id;
       item.status = 'DONE';
       delete item.data;
@@ -174,7 +207,12 @@ export class StickerImports {
       const external = error as { code?: number | string; status?: number };
       if ((external.status === 429 || (external.status ?? 0) >= 500) && ++data.attempts <= 5)
         delay = Math.min(300000, 15000 * 2 ** data.attempts);
-      else if (external.code === 30039 || external.code === 'FORBIDDEN' || external.status === 403) {
+      else if (
+        external.code === 30008 ||
+        external.code === 30039 ||
+        external.code === 'FORBIDDEN' ||
+        external.status === 403
+      ) {
         status = 'PAUSED';
         item.error = 'Sem vagas ou permissão. Cancele e importe o restante após corrigir.';
       } else {

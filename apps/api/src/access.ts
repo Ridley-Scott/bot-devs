@@ -19,14 +19,11 @@ export class PanelAccess {
     readonly authority: DashboardAuthority,
   ) {}
   owner(a: Actor) {
-    return Boolean(
-      a.owner ||
-      (process.env.BOT_OWNER_IDS ?? '')
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean)
-        .includes(a.userId),
-    );
+    const owners = (process.env.BOT_OWNER_IDS ?? '')
+      .split(',')
+      .map((id) => id.trim())
+      .filter(Boolean);
+    return owners.length ? owners.includes(a.userId) : Boolean(a.owner);
   }
   async settings(guildId: string) {
     const row = await this.db.domainRecord.findUnique({

@@ -28,6 +28,7 @@ COPY --from=build --chown=node:node /app/apps ./apps
 COPY --from=build --chown=node:node /app/scripts ./scripts
 COPY --chown=node:node compose.registry.yaml .env.registry.example /app/install/
 COPY --chown=node:node deploy/update-registry.sh /app/install/update-registry.sh
+COPY --chown=node:node deploy/split-site.sh deploy/new-client.sh /app/install/
 USER node
 EXPOSE 3000
 CMD ["node", "apps/api/dist/main.js"]

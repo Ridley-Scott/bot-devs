@@ -277,6 +277,37 @@ test('Sessão exige o mesmo navegador, expira por inatividade e protege a págin
   expect(utf8.statusCode).toBe(403);
 });
 
+test('Site público tem apresentação e políticas, e não expõe APIs do painel pela porta pública', async () => {
+  expect((await app.inject('/site')).body).toContain('scott.d3v');
+  expect((await app.inject('/termos')).body).toContain('Termos de serviço');
+  expect((await app.inject('/privacidade')).body).toContain('Seus direitos');
+  expect((await app.inject('/site/session')).json()).toEqual({ authenticated: false });
+  const publicToken = 'public-account-cannot-be-panel-session';
+  await fixture.db.oAuthSession.create({
+    data: {
+      id: createHash('sha256').update(publicToken).digest('hex'),
+      userId: `site:${manager.userId}`,
+      csrf,
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  expect((await app.inject({ url: '/api/bootstrap', cookies: { session: publicToken } })).statusCode).toBe(
+    401,
+  );
+  process.env.PUBLIC_SITE_URL = 'https://127.0.0.1';
+  try {
+    const publicHome = await app.inject({ url: '/', headers: { host: '127.0.0.1' } });
+    expect(publicHome.statusCode).toBe(200);
+    expect(publicHome.body).toContain('Scott Studio');
+    expect(
+      (await app.inject({ url: '/api/guilds', headers: { host: '127.0.0.1' }, cookies: { session: secret } }))
+        .statusCode,
+    ).toBe(404);
+  } finally {
+    delete process.env.PUBLIC_SITE_URL;
+  }
+});
+
 test('OAuth rejeita state errado, frontend não contém credenciais e sessão pode ser revogada', async () => {
   expect((await app.inject('/auth/callback?state=bad&code=bad')).statusCode).toBe(403);
   const html = await app.inject({ url: '/', cookies: { session: secret } });

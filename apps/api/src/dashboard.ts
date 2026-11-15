@@ -5,6 +5,7 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { registerPublic } from './public.js';
 import { PanelAccess, panelAccessSchema, type DashboardAuthority } from './access.js';
 export type { DashboardAuthority } from './access.js';
 import {
@@ -48,7 +49,18 @@ export async function registerDashboard(
   await app.register(rateLimit, { max: 120, timeWindow: '1 minute' });
   const origin = new URL(process.env.PUBLIC_URL ?? 'http://localhost:3000').origin;
   const cookies = { httpOnly: true, secure: true, sameSite: 'lax' as const, path: '/' };
+  const sessionCookie = process.env.SESSION_COOKIE_NAME ?? 'session';
+  const stateCookie = sessionCookie === 'session' ? 'oauth_state' : `${sessionCookie}_oauth`;
   const access = new PanelAccess(db, authority);
+  app.addHook('onRequest', async (req, reply) => {
+    if (
+      process.env.PUBLIC_SITE_URL &&
+      req.headers.host !== new URL(origin).host &&
+      /^\/(api(?:\/|$)|auth(?:\/|$)|login(?:\?|$)|dashboard\.js|settings\.js)/.test(req.url)
+    )
+      return reply.code(404).send({ error: 'Use o endereço reservado do painel.' });
+  });
+  await registerPublic(app, db);
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header(
       'Content-Security-Policy',
@@ -61,12 +73,12 @@ export async function registerDashboard(
     return payload;
   });
   async function session(req: FastifyRequest) {
-    const token = req.cookies.session;
+    const token = req.cookies[sessionCookie];
     requireThat(token && token.length <= 100, 'UNAUTHENTICATED', 'Entre com sua conta Discord.');
     const row = await db.oAuthSession.findUnique({ where: { id: hash(token) } });
     requireThat(
       row &&
-        row.userId !== 'oauth-state' &&
+        /^\d{17,20}$/.test(row.userId) &&
         row.expiresAt > new Date() &&
         row.updatedAt.getTime() > Date.now() - 15 * 60000 &&
         equal(row.csrf.split('.')[1] ?? '', browserHash(req)),
@@ -81,6 +93,11 @@ export async function registerDashboard(
     mutation = false,
     scope?: 'communicationsRoleIds' | 'roleManagerRoleIds',
   ) {
+    requireThat(
+      !process.env.PUBLIC_SITE_URL || req.headers.host === new URL(origin).host,
+      'FORBIDDEN',
+      'Use a porta do seu painel.',
+    );
     const s = await session(req),
       guildId = z.object({ guildId: z.string().regex(/^\d{17,20}$/) }).parse(req.params).guildId;
     const a = await access.actor(guildId, s.userId);
@@ -107,12 +124,16 @@ export async function registerDashboard(
       reply.type(type).send(await readFile(new URL(`../../dashboard/${file}`, import.meta.url), 'utf8')),
     );
   app.get('/', async (req, reply) => {
-    if (!req.cookies.session) return reply.redirect('/login');
+    if (process.env.PUBLIC_SITE_URL && req.headers.host === new URL(process.env.PUBLIC_SITE_URL).host)
+      return reply
+        .type('text/html; charset=utf-8')
+        .send(await readFile(new URL('../../dashboard/public.html', import.meta.url), 'utf8'));
+    if (!req.cookies[sessionCookie]) return reply.redirect('/login');
     let user;
     try {
       user = await session(req);
     } catch {
-      reply.clearCookie('session', cookies);
+      reply.clearCookie(sessionCookie, cookies);
       return reply.redirect('/login?expired=1');
     }
     if (!(await access.guilds(user.userId)).length) return reply.redirect('/login?denied=1');
@@ -121,7 +142,7 @@ export async function registerDashboard(
       .send(await readFile(new URL('../../dashboard/index.html', import.meta.url), 'utf8'));
   });
   app.get('/api/bootstrap', async (req) => {
-    if (!req.cookies.session)
+    if (!req.cookies[sessionCookie])
       return {
         authenticated: false,
         oauthConfigured: Boolean(process.env.DISCORD_CLIENT_ID && process.env.DISCORD_CLIENT_SECRET),
@@ -152,7 +173,7 @@ export async function registerDashboard(
         expiresAt: new Date(Date.now() + 600000),
       },
     });
-    reply.setCookie('oauth_state', state, { ...cookies, maxAge: 600 });
+    reply.setCookie(stateCookie, state, { ...cookies, maxAge: 600 });
     return {
       url: `https://discord.com/oauth2/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: `${origin}/auth/callback`, response_type: 'code', scope: 'identify', state })}`,
     };
@@ -160,7 +181,7 @@ export async function registerDashboard(
   app.get('/auth/callback', async (req, reply) => {
     const query = z.object({ state: z.string().max(100), code: z.string().max(200) }).parse(req.query);
     requireThat(
-      req.cookies.oauth_state && equal(req.cookies.oauth_state, query.state),
+      req.cookies[stateCookie] && equal(req.cookies[stateCookie], query.state),
       'CSRF',
       'Estado OAuth inválido.',
     );
@@ -173,7 +194,7 @@ export async function registerDashboard(
       },
     });
     requireThat(removed.count === 1, 'CSRF', 'Estado OAuth expirado ou já utilizado.');
-    reply.clearCookie('oauth_state', cookies);
+    reply.clearCookie(stateCookie, cookies);
     const tokenResponse = await fetch('https://discord.com/api/oauth2/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -201,7 +222,7 @@ export async function registerDashboard(
       .passthrough()
       .parse(await userResponse.json());
     if (!(await access.guilds(user.id)).length) {
-      reply.clearCookie('session', cookies);
+      reply.clearCookie(sessionCookie, cookies);
       return reply.redirect('/login?denied=1');
     }
     const secret = random();
@@ -215,7 +236,7 @@ export async function registerDashboard(
         expiresAt: new Date(Date.now() + 2 * 3600000),
       },
     });
-    reply.setCookie('session', secret, { ...cookies, maxAge: 2 * 3600 });
+    reply.setCookie(sessionCookie, secret, { ...cookies, maxAge: 2 * 3600 });
     return reply.redirect('/');
   });
   app.post('/auth/logout', async (req, reply) => {
@@ -228,7 +249,7 @@ export async function registerDashboard(
       'Sessão inválida.',
     );
     await db.oAuthSession.delete({ where: { id: s.id } });
-    reply.clearCookie('session', cookies);
+    reply.clearCookie(sessionCookie, cookies);
     return { ok: true };
   });
   app.get('/api/guilds', async (req) => {
@@ -288,10 +309,18 @@ export async function registerDashboard(
     admin(a);
     requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
     const input = z
-      .object({ data: z.string().max(14 * 1024 * 1024), confirm: z.literal(true) })
+      .object({
+        data: z.string().max(14 * 1024 * 1024),
+        target: z.enum(['emoji', 'sticker']).default('sticker'),
+        confirm: z.literal(true),
+      })
       .strict()
       .parse(req.body);
-    return new StickerImports(router.kernel, router.discord).create(a, Buffer.from(input.data, 'base64'));
+    return new StickerImports(router.kernel, router.discord).create(
+      a,
+      Buffer.from(input.data, 'base64'),
+      input.target,
+    );
   });
   app.get('/api/guilds/:guildId/stickers', async (req) => {
     const a = await actor(req);

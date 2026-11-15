@@ -1,8 +1,12 @@
 import Fastify from 'fastify';
 import { readFile } from 'node:fs/promises';
+import cookie from '@fastify/cookie';
+import { registerPublic } from '../apps/api/dist/public.js';
 const app = Fastify();
+await app.register(cookie);
+await registerPublic(app, {});
 for (const [path, file, type] of [
-  ['/', 'index.html', 'text/html'],
+  ['/', process.argv.includes('--public') ? 'public.html' : 'index.html', 'text/html'],
   ['/dashboard.js', 'dashboard.js', 'text/javascript'],
   ['/settings.js', 'settings.js', 'text/javascript'],
   ['/login.js', 'login.js', 'text/javascript'],
@@ -10,7 +14,17 @@ for (const [path, file, type] of [
   ['/styles.css', 'styles.css', 'text/css'],
 ])
   app.get(path, async (_req, reply) =>
-    reply.type(type).send(await readFile(new URL(`../apps/dashboard/${file}`, import.meta.url), 'utf8')),
+    reply
+      .type(type)
+      .send(
+        await readFile(
+          new URL(
+            `../apps/dashboard/${path === '/' && _req.url.includes('demo=1') ? 'index.html' : file}`,
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      ),
   );
 app.get('/api/bootstrap', async () => ({ authenticated: false, oauthConfigured: false, modules: 12 }));
 app.post('/auth/discord', async (_req, reply) =>

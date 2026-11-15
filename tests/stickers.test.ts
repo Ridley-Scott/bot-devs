@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import { crc32, deflateSync } from 'node:zlib';
+import sharp from 'sharp';
 import { unpackStickers, StickerImports, Kernel, DiscordGateway } from '@dev/core';
 import { testDatabase, manager } from './database.js';
 function png(size = 320) {
@@ -58,9 +59,7 @@ function zip(files: { name: string; data: Buffer }[]) {
 }
 test('ZIP valida dimensões e conteúdo sem extrair para o disco', async () => {
   expect((await unpackStickers(zip([{ name: 'onda.png', data: png() }])))[0]?.name).toBe('onda');
-  await expect(unpackStickers(zip([{ name: 'errada.png', data: png(16) }]))).rejects.toMatchObject({
-    code: 'IMAGE_SIZE',
-  });
+  expect((await unpackStickers(zip([{ name: 'pequena.png', data: png(16) }]))).length).toBe(1);
   await expect(unpackStickers(Buffer.from('not zip'))).rejects.toMatchObject({ code: 'ZIP_INVALID' });
   expect(await unpackStickers(zip([{ name: 'texto.txt', data: Buffer.from('não importar') }]))).toEqual([]);
 });
@@ -104,6 +103,32 @@ test('Fila persistente envia um por vez, respeita intervalo e retoma sem duplica
     expect(JSON.stringify(row.data)).not.toContain('iVBOR');
     const audits = await fixture.db.auditLog.findMany();
     expect(JSON.stringify(audits)).not.toContain('iVBOR');
+  } finally {
+    await fixture.close();
+  }
+});
+test('Pacote de emojis pequenos é convertido para 128px e enviado pela API de emojis', async () => {
+  const fixture = await testDatabase();
+  try {
+    const gateway = new DiscordGateway('fake', fixture.db);
+    gateway.self = async () => manager.userId;
+    gateway.context = async () => ({ permissions: ~0n }) as never;
+    gateway.actor = async () => manager;
+    gateway.rest.get = async () => [] as never;
+    let uploaded = false;
+    gateway.rest.post = async (route, options) => {
+      expect(route).toContain('/emojis');
+      const image = (options?.body as { image: string }).image;
+      const meta = await sharp(Buffer.from(image.split(',')[1]!, 'base64')).metadata();
+      expect(meta.width).toBe(128);
+      expect(meta.height).toBe(128);
+      uploaded = true;
+      return { id: '123' } as never;
+    };
+    const imports = new StickerImports(new Kernel(fixture.db), gateway);
+    const batch = await imports.create(manager, zip([{ name: 'emoji.png', data: png(16) }]), 'emoji');
+    await imports.step(manager.guildId, batch.id);
+    expect(uploaded).toBe(true);
   } finally {
     await fixture.close();
   }
