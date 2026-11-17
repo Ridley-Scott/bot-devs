@@ -1,0 +1,17 @@
+# Overlay only: keeps the existing runtime compose, proxy, project and volume names.
+services:
+  api:
+    image: dev-community:local
+    build: { context: '${DEV_SOURCE_DIR:?Defina DEV_SOURCE_DIR}', target: runtime }
+  bot:
+    image: dev-community:local
+    build: { context: '${DEV_SOURCE_DIR:?Defina DEV_SOURCE_DIR}', target: runtime }
+  worker:
+    image: dev-community:local
+    build: { context: '${DEV_SOURCE_DIR:?Defina DEV_SOURCE_DIR}', target: runtime }
+  register:
+    image: dev-community:local
+    build: { context: '${DEV_SOURCE_DIR:?Defina DEV_SOURCE_DIR}', target: runtime }
+  migrate:
+    image: dev-community-migrate:local
+    build: { context: '${DEV_SOURCE_DIR:?Defina DEV_SOURCE_DIR}', target: migration }

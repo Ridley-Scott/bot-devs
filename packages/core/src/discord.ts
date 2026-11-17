@@ -93,6 +93,14 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     const roles = (await this.rest.get(Routes.guildRoles(guildId))) as APIRole[];
     return roles.filter((role) => role.id !== guildId).map(({ id, name }) => ({ id, name }));
   }
+  async memberIdentity(guildId: string, userId: string) {
+    const member = (await this.rest.get(Routes.guildMember(guildId, userId))) as APIGuildMember;
+    requireThat(member.user, 'NOT_FOUND', 'Membro não encontrado.');
+    return {
+      username: member.user.username,
+      displayName: member.nick ?? member.user.global_name ?? member.user.username,
+    };
+  }
   async assertChannel(a: Actor, channelId: string, type?: number) {
     const channel = (await this.rest.get(Routes.channel(channelId))) as APIChannel;
     requireThat(

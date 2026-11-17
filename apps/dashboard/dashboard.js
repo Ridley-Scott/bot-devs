@@ -1,9 +1,11 @@
 import { renderSettings } from './settings.js';
+import { renderLibrary } from './library.js';
 const $ = (id) => document.getElementById(id);
 let readSettings = () => ({});
 const pages = [
   ['overview', 'Visão geral', '◫', 'WORKSPACE'],
   ['members', 'Membros', '♧'],
+  ['jailbreak', 'Jailbreak e snippets', '⌘', 'BIBLIOTECA'],
   ['challenges', 'Desafios', '⌘', 'COMUNIDADE'],
   ['battles', 'Duelos e torneios', '⚔'],
   ['levels', 'XP e níveis', '↗'],
@@ -323,6 +325,7 @@ function renderMetrics(data) {
 }
 async function navigate(next) {
   page = next;
+  history.replaceState(null, '', `#${page}`);
   $('sidebar').classList.remove('open');
   $('setup-notice').classList.add('hidden');
   $('search').value = '';
@@ -332,25 +335,27 @@ async function navigate(next) {
   const label = pages.find((p) => p[0] === page)[1];
   $('crumb').textContent = label;
   $('title').replaceChildren();
-  if (page === 'overview') {
-    $('title').append('Sua comunidade,', document.createElement('br'));
-    const span = document.createElement('span');
-    span.textContent = 'em movimento.';
-    $('title').append(span);
-  } else $('title').textContent = label;
+  $('title').textContent = page === 'overview' ? 'Dev workspace' : label;
   $('subtitle').textContent =
     page === 'overview'
-      ? 'Um lugar para acompanhar pessoas, desafios e novas ideias.'
+      ? 'Desafios, conhecimento e colaboração no mesmo lugar.'
       : `Acompanhe e gerencie ${label.toLowerCase()} da sua comunidade.`;
+  $('jailbreak-panel').classList.toggle('hidden', page !== 'jailbreak');
   $('overview').classList.toggle('hidden', page !== 'overview');
   $('welcome').classList.toggle('hidden', authenticated || demo || page !== 'overview');
   $('settings').classList.toggle('hidden', page !== 'settings');
   const owner = guilds.find((guild) => guild.id === guildId)?.owner;
   document.querySelector('[data-page="access"]').classList.toggle('hidden', !owner && !demo);
-  const customPages = ['communications', 'identity', 'staff', 'roles', 'access', 'stickers'];
+  const customPages = ['jailbreak', 'communications', 'identity', 'staff', 'roles', 'access', 'stickers'];
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    if (page === 'jailbreak') {
+      $('primary').classList.add('hidden');
+      $('subtitle').textContent = 'O conhecimento da comunidade, do Discord para sua biblioteca.';
+      await renderLibrary($('jailbreak-panel'), { api, guildId, demo, toast });
+      return;
+    }
     if (page === 'stickers' && authenticated && guildId && !demo) await refreshStickers();
     $('primary').classList.add('hidden');
     if (page === 'access' && authenticated && guildId && !demo) {
@@ -605,7 +610,7 @@ async function boot() {
       toast(error.message);
     }
   }
-  await navigate('overview');
+  await navigate(pages.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'overview');
 }
 async function fileData(file) {
   if (file.size > 8 * 1024 * 1024) throw Error('Imagem acima de 8 MB.');

@@ -5,6 +5,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate local deployment scripts
+        run: |
+          sh -n deploy/update-local.sh
+          sh -n deploy/check-space.sh
       - name: Build and test with PostgreSQL and Redis
         run: docker compose -f compose.test.yaml up --build --abort-on-container-exit --exit-code-from test
       - name: Stop test services

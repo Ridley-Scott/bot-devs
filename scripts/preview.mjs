@@ -3,6 +3,11 @@ import { readFile } from 'node:fs/promises';
 import cookie from '@fastify/cookie';
 import { registerPublic } from '../apps/api/dist/public.js';
 const app = Fastify();
+app.get('/workspace-font.ttf', async (_req, reply) =>
+  reply
+    .type('font/ttf')
+    .send(await readFile(new URL('../apps/dashboard/workspace-font.ttf', import.meta.url))),
+);
 await app.register(cookie);
 await registerPublic(app, {});
 for (const [path, file, type] of [
@@ -11,6 +16,9 @@ for (const [path, file, type] of [
   ['/settings.js', 'settings.js', 'text/javascript'],
   ['/login.js', 'login.js', 'text/javascript'],
   ['/login', 'login.html', 'text/html'],
+  ['/workspace.js', 'workspace.js', 'text/javascript'],
+  ['/workspace.css', 'workspace.css', 'text/css'],
+  ['/library.js', 'library.js', 'text/javascript'],
   ['/styles.css', 'styles.css', 'text/css'],
 ])
   app.get(path, async (_req, reply) =>

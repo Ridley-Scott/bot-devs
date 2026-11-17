@@ -4,15 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#101411" />
-    <title>Dev Community · Central de controle</title>
+    <title>TokenBypass · Dev workspace</title>
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="dashboard.js"></script>
+    <link rel="stylesheet" href="/workspace.css" />
+    <script type="module" src="/workspace.js"></script>
   </head>
-  <body>
+  <body data-app="dev">
     <aside class="sidebar" id="sidebar">
       <a class="brand" href="/"
         ><span class="brand-mark">d<span>_</span></span
-        ><span>dev community<small>CONTROL CENTER</small></span></a
+        ><span>TokenBypass<small>DEV WORKSPACE</small></span></a
       >
       <div class="workspace">
         <span class="server-avatar">DC</span>
@@ -45,7 +47,7 @@
       <div class="content">
         <div class="page-heading">
           <div>
-            <div class="eyebrow">FEITO PARA QUEM CONSTRÓI</div>
+            <div class="eyebrow">CENTRAL DE OPERAÇÕES</div>
             <h1 id="title">Sua comunidade,<br /><span>em movimento.</span></h1>
             <p id="subtitle">Um lugar para acompanhar pessoas, desafios e novas ideias.</p>
           </div>
@@ -85,6 +87,7 @@
             </div>
           </div>
         </section>
+        <section id="jailbreak-panel" class="hidden" aria-label="Biblioteca Jailbreak"></section>
         <section id="overview">
           <div class="metrics" id="metrics"></div>
           <div class="overview-grid">

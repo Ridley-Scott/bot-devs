@@ -13,6 +13,7 @@ RUN npm ci
 RUN npm run db:generate && npm run build && npm test
 
 FROM build AS migration
+RUN chown -R node:node /app
 USER node
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 

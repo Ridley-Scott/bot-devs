@@ -3,11 +3,12 @@ import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, re
 import { handleChallenge } from './handler.js';
 import { handleCommunity } from './community-handler.js';
 import { handleUtility, utilityNames } from './utility.js';
+import { captureLibrary, handleLibrary } from './library.js';
 
 const db = database();
 const service = new ChallengeService(db);
 const router = new CommunityRouter(new Kernel(db), new DiscordGateway(requiredEnv('DISCORD_TOKEN'), db));
-const messagesEnabled = process.env.ENABLE_MESSAGE_CONTENT === 'true';
+const messagesEnabled = process.env.ENABLE_MESSAGE_CONTENT?.trim().toLowerCase() === 'true';
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -19,7 +20,9 @@ const client = new Client({
 });
 client.once(Events.ClientReady, () => console.log('Bot conectado.'));
 client.on(Events.InteractionCreate, (i) => {
-  if (i.isChatInputCommand() && utilityNames.has(i.commandName))
+  if (i.isChatInputCommand() && i.commandName === 'jailbreak')
+    void handleLibrary(i, router).catch(() => console.error('library_interaction_failed'));
+  else if (i.isChatInputCommand() && utilityNames.has(i.commandName))
     void handleUtility(i, service).catch(() => console.error('interaction_failed'));
   else if (i.isChatInputCommand() && i.commandName === 'desafio')
     void handleChallenge(i, service).catch(() => console.error('interaction_failed'));
@@ -36,8 +39,22 @@ client.on(Events.MessageCreate, async (message) => {
       content: message.content,
       mentions: message.mentions.users.size + message.mentions.roles.size,
     });
-    if (!result?.reasons.length)
+    if (!result?.reasons.length) {
+      await captureLibrary(message, router).catch(async () => {
+        const notice = await message
+          .reply({
+            content:
+              'Não foi possível importar este texto. Confira os cargos permitidos e os limites: 4 TXT de 256 KiB, até 1 MB no total.',
+            allowedMentions: { parse: [], repliedUser: false },
+          })
+          .catch(() => null);
+        if (notice)
+          setTimeout(() => {
+            void notice.delete().catch(() => {});
+          }, 15000).unref();
+      });
       await router.levels.message(a, message.channelId, message.content, message.id);
+    }
   } catch {
     console.warn('message_processing_failed');
   }

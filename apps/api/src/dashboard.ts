@@ -6,6 +6,7 @@ import rateLimit from '@fastify/rate-limit';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { registerPublic } from './public.js';
+import { registerLibrary } from './library.js';
 import { PanelAccess, panelAccessSchema, type DashboardAuthority } from './access.js';
 export type { DashboardAuthority } from './access.js';
 import {
@@ -114,6 +115,9 @@ export async function registerDashboard(
     return a;
   }
   for (const [route, file, type] of [
+    ['/library.js', 'library.js', 'text/javascript; charset=utf-8'],
+    ['/workspace.js', 'workspace.js', 'text/javascript; charset=utf-8'],
+    ['/workspace.css', 'workspace.css', 'text/css; charset=utf-8'],
     ['/login', 'login.html', 'text/html; charset=utf-8'],
     ['/login.js', 'login.js', 'text/javascript; charset=utf-8'],
     ['/dashboard.js', 'dashboard.js', 'text/javascript; charset=utf-8'],
@@ -123,6 +127,12 @@ export async function registerDashboard(
     app.get(route, async (_req, reply) =>
       reply.type(type).send(await readFile(new URL(`../../dashboard/${file}`, import.meta.url), 'utf8')),
     );
+  if (router) registerLibrary(app, router, actor);
+  app.get('/workspace-font.ttf', async (_req, reply) =>
+    reply
+      .type('font/ttf')
+      .send(await readFile(new URL('../../dashboard/workspace-font.ttf', import.meta.url))),
+  );
   app.get('/', async (req, reply) => {
     if (process.env.PUBLIC_SITE_URL && req.headers.host === new URL(process.env.PUBLIC_SITE_URL).host)
       return reply

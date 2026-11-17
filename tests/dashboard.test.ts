@@ -312,7 +312,7 @@ test('OAuth rejeita state errado, frontend não contém credenciais e sessão po
   expect((await app.inject('/auth/callback?state=bad&code=bad')).statusCode).toBe(403);
   const html = await app.inject({ url: '/', cookies: { session: secret } });
   expect(html.statusCode).toBe(200);
-  expect(html.body).toContain('Dev Community');
+  expect(html.body).toContain('TokenBypass');
   expect(html.headers['content-security-policy']).toContain("frame-ancestors 'none'");
   const logout = await app.inject({
     method: 'POST',

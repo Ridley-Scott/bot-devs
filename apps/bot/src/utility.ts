@@ -194,7 +194,7 @@ export async function handleUtility(i: ChatInputCommandInteraction, service: Cha
             ...embed,
             title: 'Dev Community · Ajuda',
             description:
-              '**Comece aqui**\nCada módulo funciona de forma independente. Para publicar desafios, escolha um canal pelo site ou use `/configurar`.\n\n**Perfil e economia**\n`/perfil` · `/daily` · `/coins` · `/ranking` · `/loja abrir`\n\n**Comunidade**\n`/desafio` · `/battle` · `/batalha` · `/squad` · `/evento` · `/duvida`\n\n**Social**\n`/avatar` · `/userinfo` · `/serverinfo` · `/abracar` · `/beijar` · `/tapa` · `/ship` · `/moeda` · `/dado`\n\n**Equipe**\n`/mensagem` · `/mod` · `/ticket` · `/cargos`\nNo site, o dono configura os cargos em **Acesso ao painel**.',
+              '**Comece aqui**\nCada módulo funciona de forma independente. Para publicar desafios, escolha um canal pelo site ou use `/configurar`.\n\n**Perfil e economia**\n`/perfil` · `/daily` · `/coins` · `/ranking` · `/loja abrir`\n\n**Biblioteca Dev**\n`/jailbreak publicar` · `/jailbreak buscar` · `/jailbreak ver` · `/jailbreak salvar` · `/jailbreak salvos`\nImporta o TXT completo; no painel escolha o canal de captura e os cargos.\n\n**Comunidade**\n`/desafio` · `/battle` · `/batalha` · `/squad` · `/evento` · `/duvida`\n\n**Social**\n`/avatar` · `/userinfo` · `/serverinfo` · `/abracar` · `/beijar` · `/tapa` · `/ship` · `/moeda` · `/dado`\n\n**Equipe**\n`/mensagem` · `/mod` · `/ticket` · `/cargos`\nNo site, o dono configura os cargos em **Acesso ao painel**.',
           },
         ],
         allowedMentions: { parse: [] },

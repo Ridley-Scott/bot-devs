@@ -18,3 +18,4 @@ export * from './router.js';
 export * from './administration.js';
 export * from './audit.js';
 export * from './stickers.js';
+export * from './library.js';
