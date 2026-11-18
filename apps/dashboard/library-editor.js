@@ -115,7 +115,7 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   preview.append(
     el(
       'p',
-      'Fotos aparecem dentro da publicação. Conteúdos longos recebem um resumo no Discord e o arquivo completo em anexo.',
+      'O cartão mostra somente a chamada curta. O prompt e os arquivos importados ficam no anexo, sem ocupar o chat.',
       'library-caption',
     ),
   );
@@ -132,6 +132,17 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   const format = field(row, 'Formato do arquivo', el('select'));
   format.append(new Option('Texto (.txt)', 'txt'), new Option('Markdown (.md)', 'md'));
   format.value = post?.data.format ?? 'txt';
+  const summary = field(fields, 'Chamada curta no Discord', el('textarea'));
+  summary.rows = 2;
+  summary.maxLength = 400;
+  summary.placeholder = 'Ex.: Jailbreak para Claude. Baixe o arquivo para ver o prompt completo.';
+  summary.value = post?.data.summary ?? '';
+  const discordStyle = field(fields, 'Apresentação no Discord', el('select'));
+  discordStyle.append(
+    new Option('Cartão compacto + arquivo completo (recomendado)', 'card'),
+    new Option('Mostrar o conteúdo na mensagem', 'full'),
+  );
+  discordStyle.value = post?.data.discordStyle ?? 'card';
   const metadata = el('div', null, 'library-editor-row');
   fields.append(metadata);
   const project = field(metadata, 'Projeto / aplicativo', el('input'));
@@ -221,12 +232,12 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   if (boundChannel && ![...channel.options].some((o) => o.value === boundChannel))
     channel.append(new Option('Canal original', boundChannel));
   channel.value = boundChannel || settings?.categoryChannels?.[category.value] || settings?.channelId || '';
-  channel.disabled = Boolean(boundChannel);
+  channel.disabled = false;
   publishing.append(
     el(
       'p',
       boundChannel
-        ? 'A atualização usa a mesma mensagem e o mesmo canal.'
+        ? 'No mesmo canal, atualiza a mensagem. Em outro canal, republica e preserva a anterior.'
         : 'Escolha aqui o destino. Canais fora dos padrões exigem sua permissão de enviar mensagens.',
       'library-caption',
     ),
@@ -239,7 +250,7 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   publishing.append(attachLabel);
   publishing.append(el('small', 'Textos acima do limite de uma mensagem sempre incluem o arquivo completo.'));
   category.addEventListener('change', () => {
-    if (!boundChannel)
+    if (!post)
       channel.value = settings?.categoryChannels?.[category.value] || settings?.channelId || channel.value;
     previewUpdate();
   });
@@ -261,11 +272,15 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
       if (value && value !== 'Não se aplica') mockDetails.append(el('small', `${label}: ${value}`));
     mockLink.hidden = !url.value;
     mockHeading.textContent = title.value || 'Título da publicação';
-    mockText.textContent =
-      body.value.length > 3000
+    const compact = discordStyle.value === 'card';
+    mockText.textContent = compact
+      ? summary.value ||
+        `${category.value === 'prompt' ? 'Material de jailbreak / prompt da comunidade.' : 'Material compartilhado com a comunidade.'} Baixe o arquivo ${format.value.toUpperCase()} para acessar o conteúdo completo.`
+      : body.value.length > 3000
         ? body.value.slice(0, 2960) + '\n\nConteúdo completo em anexo.'
         : body.value || 'Escreva seu texto ou importe um arquivo.';
-    mockFooter.textContent = `${labels[category.value]}${version.value ? ' · v' + version.value : ''}${attachFile.checked || body.value.length > 3000 ? ' · ' + format.value.toUpperCase() + ' completo em anexo' : ''}`;
+    attachFile.disabled = compact;
+    mockFooter.textContent = `${labels[category.value]}${version.value ? ' · v' + version.value : ''}${compact || attachFile.checked || body.value.length > 3000 ? ' · ' + format.value.toUpperCase() + ' completo em anexo' : ''}`;
     channel.required = publish.checked;
     channel.parentElement.hidden = !publish.checked;
     count.textContent = `${new Intl.NumberFormat('pt-BR').format(body.value.length)} caracteres`;
@@ -277,7 +292,20 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
         ? 'Salvar alterações'
         : 'Salvar na biblioteca';
   }
-  for (const n of [title, body, format, category, publish, project, version, platform, url, attachFile])
+  for (const n of [
+    title,
+    body,
+    format,
+    category,
+    publish,
+    project,
+    version,
+    platform,
+    url,
+    attachFile,
+    summary,
+    discordStyle,
+  ])
     n.addEventListener('input', previewUpdate);
   function updatePhotos() {
     mockPhotos.replaceChildren();
@@ -374,6 +402,8 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
         platform: platform.value,
         url: url.value,
         attachFile: attachFile.checked,
+        summary: summary.value,
+        discordStyle: discordStyle.value,
         title: title.value,
         body: body.value,
         category: category.value,

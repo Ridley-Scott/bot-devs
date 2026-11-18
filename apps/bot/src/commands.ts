@@ -1,3 +1,4 @@
+import { assistantCommand } from './assistant.js';
 import { libraryCommand } from './library.js';
 import { SlashCommandBuilder } from 'discord.js';
 import { communityCommands } from './community-commands.js';
@@ -139,4 +140,10 @@ challenge.addSubcommand((s) =>
     .addBooleanOption((o) => o.setName('confirmar').setDescription('Confirmar alteração').setRequired(true)),
 );
 
-export const commands = [challenge.toJSON(), ...communityCommands, ...utilityCommands, libraryCommand];
+export const commands = [
+  challenge.toJSON(),
+  ...communityCommands.filter((c) => c.name !== 'ia'),
+  assistantCommand,
+  ...utilityCommands,
+  libraryCommand,
+];

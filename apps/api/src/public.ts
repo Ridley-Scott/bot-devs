@@ -59,7 +59,7 @@ const legal = {
     ],
     [
       'Terceiros e transferências',
-      'Discord participa da autenticação e recebe mensagens, emojis ou figurinhas publicados por módulos solicitados. A hospedagem e o banco processam os dados necessários à operação. O provedor de IA só recebe o texto confirmado quando esse recurso estiver configurado e utilizado. Esses fornecedores podem operar no exterior, conforme seus termos e mecanismos de proteção aplicáveis. Não comercializamos dados pessoais.',
+      'Discord participa da autenticação e recebe mensagens, emojis ou figurinhas publicados por módulos solicitados. A hospedagem e o banco processam os dados necessários à operação. Ao enviar uma pergunta ao auxiliar configurado, o TokenBypass API recebe o texto e o contexto recente da conversa. Contagens de diagnóstico só são incluídas quando selecionadas por um administrador. As conversas são armazenadas vinculadas ao usuário e ao servidor, com acesso separado por conta; a chave cadastrada pelo dono é criptografada no servidor e não é exibida aos visitantes. Esses fornecedores podem operar no exterior, conforme seus termos e mecanismos de proteção aplicáveis. Não comercializamos dados pessoais.',
     ],
     [
       'Retenção e exclusão',

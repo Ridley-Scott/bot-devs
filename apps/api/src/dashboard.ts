@@ -1,3 +1,4 @@
+import { registerAssistant } from './assistant.js';
 import { registerServerLogs } from './server-logs.js';
 import { createHash, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -116,6 +117,7 @@ export async function registerDashboard(
     return a;
   }
   for (const [route, file, type] of [
+    ['/assistant.js', 'assistant.js', 'text/javascript; charset=utf-8'],
     ['/library-editor.js', 'library-editor.js', 'text/javascript; charset=utf-8'],
     ['/server-logs.js', 'server-logs.js', 'text/javascript; charset=utf-8'],
     ['/library.js', 'library.js', 'text/javascript; charset=utf-8'],
@@ -131,6 +133,7 @@ export async function registerDashboard(
       reply.type(type).send(await readFile(new URL(`../../dashboard/${file}`, import.meta.url), 'utf8')),
     );
   if (router) {
+    registerAssistant(app, router, actor);
     registerLibrary(app, router, actor);
     registerServerLogs(app, router, actor);
   }
@@ -376,7 +379,7 @@ export async function registerDashboard(
     });
     return {
       base: guild?.config ?? { channelId: '', timezone: 'America/Sao_Paulo', dailyTime: '09:00' },
-      modules,
+      modules: a.admin ? modules : modules.filter((m) => m.key !== 'assistant'),
       configured: Boolean(guild),
       channels: (await authority.dashboardChannels?.(a.guildId)) ?? [],
       roles: (await authority.dashboardRoles?.(a.guildId)) ?? [],

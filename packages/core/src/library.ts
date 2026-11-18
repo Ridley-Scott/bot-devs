@@ -75,6 +75,8 @@ export const libraryDraftSchema = z
       }, 'Use um link HTTPS válido, sem credenciais.')
       .default(''),
     attachFile: z.boolean().default(true),
+    summary: z.string().trim().max(400).default(''),
+    discordStyle: z.enum(['card', 'full']).default('card'),
   })
   .strict();
 export type LibraryDraft = z.infer<typeof libraryDraftSchema>;

@@ -12,6 +12,7 @@ export * from './reputation.js';
 export * from './events.js';
 export * from './questions.js';
 export * from './ai.js';
+export * from './assistant.js';
 export * from './moderation.js';
 export * from './discord.js';
 export * from './router.js';

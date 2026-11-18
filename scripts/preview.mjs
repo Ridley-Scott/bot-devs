@@ -12,6 +12,7 @@ await app.register(cookie);
 await registerPublic(app, {});
 for (const [path, file, type] of [
   ['/', process.argv.includes('--public') ? 'public.html' : 'index.html', 'text/html'],
+  ['/assistant.js', 'assistant.js', 'text/javascript'],
   ['/dashboard.js', 'dashboard.js', 'text/javascript'],
   ['/settings.js', 'settings.js', 'text/javascript'],
   ['/login.js', 'login.js', 'text/javascript'],

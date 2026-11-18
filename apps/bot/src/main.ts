@@ -1,3 +1,4 @@
+import { handleAssistant } from './assistant.js';
 import { bindServerLogs } from './server-logs.js';
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, requiredEnv } from '@dev/core';
@@ -28,7 +29,9 @@ const client = new Client({
 bindServerLogs(client, router);
 client.once(Events.ClientReady, () => console.log('Bot conectado.'));
 client.on(Events.InteractionCreate, (i) => {
-  if (i.isChatInputCommand() && i.commandName === 'jailbreak')
+  if (i.isChatInputCommand() && i.commandName === 'ia')
+    void handleAssistant(i, router).catch(() => console.error('assistant_interaction_failed'));
+  else if (i.isChatInputCommand() && i.commandName === 'jailbreak')
     void handleLibrary(i, router).catch(() => console.error('library_interaction_failed'));
   else if (i.isChatInputCommand() && utilityNames.has(i.commandName))
     void handleUtility(i, service).catch(() => console.error('interaction_failed'));

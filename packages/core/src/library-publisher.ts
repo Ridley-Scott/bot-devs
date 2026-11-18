@@ -73,11 +73,6 @@ export class LibraryPublisher {
       'FORBIDDEN',
       'Você precisa poder enviar mensagens neste canal ou usar um destino autorizado pelo administrador.',
     );
-    requireThat(
-      !post.data.channelId || post.data.channelId === destination,
-      'CHANNEL_CHANGED',
-      'Esta publicação está vinculada ao canal original. Crie outra para mudar o destino.',
-    );
     return this.library.kernel.run(a, async (ctx) => {
       const current = await ctx.must<Publication>('jailbreak_post', id);
       requireThat(
@@ -95,11 +90,6 @@ export class LibraryPublisher {
         'Os destinos mudaram. Atualize o editor e tente novamente.',
       );
       requireThat(
-        !current.data.channelId || current.data.channelId === destination,
-        'CHANNEL_CHANGED',
-        'Outra solicitação já vinculou esta publicação a outro canal.',
-      );
-      requireThat(
         current.userId === a.userId || a.admin || a.roles.some((r) => settings.moderatorRoleIds.includes(r)),
         'FORBIDDEN',
         'A permissão de moderar esta publicação foi removida.',
@@ -112,11 +102,41 @@ export class LibraryPublisher {
         'Seu cargo não pode publicar.',
       );
       const old = await ctx.get<Delivery>('library_delivery', id, false);
-      if (old?.data.status === 'SENT' && old.data.revision === current.data.revision) return old.data;
-      if (old?.data.status === 'QUEUED' && old.data.revision === current.data.revision) return old.data;
+      const differentChannel = Boolean(old && old.data.channelId !== destination);
       const busy =
         old?.data.status === 'SENDING' && old.data.leaseUntil && new Date(old.data.leaseUntil) > ctx.now;
-      if (busy && old.data.revision === current.data.revision) return old.data;
+      requireThat(
+        !(differentChannel && busy),
+        'DELIVERY_BUSY',
+        'Aguarde o envio atual terminar antes de escolher outro canal.',
+      );
+      if (
+        !differentChannel &&
+        old &&
+        old.data.revision === current.data.revision &&
+        (old.data.status === 'SENT' || old.data.status === 'QUEUED' || busy)
+      )
+        return old.data;
+      if (differentChannel && old?.data.messageId)
+        await ctx.tx.domainRecord.upsert({
+          where: {
+            guildId_kind_key: {
+              guildId: a.guildId,
+              kind: 'library_destination',
+              key: `${id}:${old.data.channelId}`,
+            },
+          },
+          create: {
+            guildId: a.guildId,
+            kind: 'library_destination',
+            key: `${id}:${old.data.channelId}`,
+            data: toJson(libraryDeliveryView(old.data)),
+          },
+          update: { data: toJson(libraryDeliveryView(old.data)) },
+        });
+      const priorDestination = differentChannel
+        ? await ctx.get<Delivery>('library_destination', `${id}:${destination}`, false)
+        : null;
       const attempt = (old?.data.attempt ?? 0) + 1;
       const data: Delivery = {
         ...(busy ? old!.data : {}),
@@ -124,8 +144,8 @@ export class LibraryPublisher {
         revision: current.data.revision,
         channelId: destination,
         requestedBy: a.userId,
-        messageId: old?.data.messageId,
-        url: old?.data.url,
+        messageId: differentChannel ? priorDestination?.data.messageId : old?.data.messageId,
+        url: differentChannel ? priorDestination?.data.url : old?.data.url,
         attempt,
         updatedAt: ctx.now.toISOString(),
       };
@@ -213,7 +233,8 @@ export class LibraryPublisher {
         where: { guildId, kind: 'library_image', key: { startsWith: `${id}:` } },
         orderBy: { key: 'asc' },
       });
-      const attachText = post.attachFile !== false || post.body.length > 3000;
+      const compact = post.discordStyle !== 'full';
+      const attachText = compact || post.attachFile !== false || post.body.length > 3000;
       const files = [
         ...(attachText
           ? [
@@ -229,8 +250,10 @@ export class LibraryPublisher {
           return { name: photo.name, data: Buffer.from(photo.data, 'base64'), contentType: photo.mime };
         }),
       ];
-      const preview =
-        post.body.length > 3000
+      const preview = compact
+        ? post.summary ||
+          `${post.category === 'prompt' ? 'Material de jailbreak / prompt da comunidade.' : 'Material compartilhado com a comunidade.'} Baixe o arquivo ${post.format?.toUpperCase() ?? 'TXT'} para acessar o conteúdo completo.`
+        : post.body.length > 3000
           ? `${post.body.slice(0, 2960)}\n\nConteúdo completo no arquivo anexado.`
           : post.body;
       const embeds = [
@@ -261,7 +284,10 @@ export class LibraryPublisher {
         ...(delivery.messageId
           ? {}
           : {
-              nonce: createHash('sha256').update(`library:${guildId}:${id}`).digest('hex').slice(0, 24),
+              nonce: createHash('sha256')
+                .update(`library:${guildId}:${id}:${delivery.channelId}`)
+                .digest('hex')
+                .slice(0, 24),
               enforce_nonce: true,
             }),
       };

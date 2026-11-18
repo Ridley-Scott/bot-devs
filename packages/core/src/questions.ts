@@ -8,7 +8,7 @@ export interface ChannelAccessPort {
 export function redactSecrets(text: string) {
   return text
     .replace(
-      /(?:mfa\.[\w-]{20,}|[\w-]{24,}\.[\w-]{6}\.[\w-]{25,}|sk-[\w-]{16,}|(?:token|password|senha|api[_-]?key)\s*[:=]\s*["']?[^\s"']+)/gi,
+      /(?:tb_live_[\w-]{16,}|dckr_pat_[\w-]{16,}|gh[pousr]_[\w]{16,}|mfa\.[\w-]{20,}|[\w-]{24,}\.[\w-]{6}\.[\w-]{25,}|sk-[\w-]{16,}|(?:token|password|senha|api[_-]?key)\s*[:=]\s*["']?[^\s"']+)/gi,
       '[SEGREDO REMOVIDO]',
     )
     .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, '[EMAIL REMOVIDO]')

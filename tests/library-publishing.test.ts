@@ -303,6 +303,7 @@ test('canal escolhido no editor funciona sem padrão e é revalidado antes do en
       platform: 'windows',
       url: 'https://example.com/app',
       attachFile: false,
+      discordStyle: 'full',
     },
     randomUUID(),
   );
@@ -322,7 +323,7 @@ test('canal escolhido no editor funciona sem padrão e é revalidado antes do en
   await expect(publisher.deliver(member.guildId, next.key)).rejects.toMatchObject({ code: 'FORBIDDEN' });
   expect(send).toHaveBeenCalledTimes(1);
 });
-test('padrões por categoria delegam publicação; outro destino exige permissão e não muda mensagem já vinculada', async () => {
+test('padrões por categoria delegam publicação e republicação em outro canal preserva e reutiliza mensagens anteriores', async () => {
   const channel = '77777777777777777';
   gateway.canSend = vi.fn(async () => false);
   await library.configure(manager, { categoryChannels: { release: channel } });
@@ -334,9 +335,15 @@ test('padrões por categoria delegam publicação; outro destino exige permissã
     code: 'FORBIDDEN',
   });
   gateway.canSend = vi.fn(async () => true);
-  await expect(publisher.request(member, post.key, config.channelId)).rejects.toMatchObject({
-    code: 'CHANNEL_CHANGED',
-  });
+  await publisher.request(member, post.key, config.channelId);
+  await publisher.deliver(member.guildId, post.key);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(patch).not.toHaveBeenCalled();
+  await publisher.request(member, post.key, channel);
+  await publisher.deliver(member.guildId, post.key);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(patch).toHaveBeenCalledTimes(1);
+  expect(await fixture.db.domainRecord.count({ where: { kind: 'library_destination' } })).toBe(2);
 });
 test('texto longo mantém arquivo mesmo com opção desligada; metadados rejeitam URLs perigosas', async () => {
   const post = await library.publish(
@@ -386,4 +393,18 @@ test('lista de destinos omite canais privados e envio avulso considera sobrescri
   expect(await gateway.canSend(member, config.channelId)).toBe(true);
   channels[0]!.guild_id = '99999999999999999';
   expect(await gateway.canSend(member, config.channelId)).toBe(false);
+});
+
+test('cartão compacto não publica corpo importado no chat; chamada curta e arquivo completo ficam separados', async () => {
+  const post = await library.publish(
+    member,
+    { ...draft, summary: 'Jailbreak para Claude. Baixe o arquivo completo.', attachFile: false },
+    randomUUID(),
+  );
+  await publisher.request(member, post.key);
+  await publisher.deliver(member.guildId, post.key);
+  const request = send.mock.calls[0]![1];
+  expect(request.body.embeds[0].description).toBe('Jailbreak para Claude. Baixe o arquivo completo.');
+  expect(request.body.embeds[0].description).not.toContain(draft.body.slice(0, 100));
+  expect(request.files[0].data.toString()).toBe(draft.body);
 });

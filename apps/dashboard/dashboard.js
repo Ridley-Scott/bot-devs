@@ -1,7 +1,10 @@
+import { renderAssistant } from './assistant.js';
 import { renderServerLogs } from './server-logs.js';
 import { renderSettings } from './settings.js';
 import { renderLibrary } from './library.js';
 const $ = (id) => document.getElementById(id);
+document.querySelector('#settings-module option[value="ai"]')?.remove();
+document.querySelector('.module-card[data-module="ai"]')?.remove();
 let readSettings = () => ({});
 const pages = [
   ['overview', 'Visão geral', '◫', 'WORKSPACE'],
@@ -349,6 +352,7 @@ async function navigate(next) {
   const owner = guilds.find((guild) => guild.id === guildId)?.owner;
   document.querySelector('[data-page="access"]').classList.toggle('hidden', !owner && !demo);
   const customPages = [
+    'ai',
     'server-logs',
     'jailbreak',
     'communications',
@@ -361,6 +365,12 @@ async function navigate(next) {
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    if (page === 'ai') {
+      $('primary').classList.add('hidden');
+      $('subtitle').textContent = 'Pergunte, revise e investigue com o auxiliar TokenBypass.';
+      await renderAssistant($('ai-panel'), { api, guildId, demo, toast });
+      return;
+    }
     if (page === 'server-logs') {
       $('primary').classList.add('hidden');
       $('subtitle').textContent = 'Mudanças, responsáveis e histórico técnico do servidor.';
