@@ -4,7 +4,17 @@ const el = (tag, text, cls) => {
   if (cls) n.className = cls;
   return n;
 };
-const labels = { prompt: 'Prompt', snippet: 'Snippet', guide: 'Guia', other: 'Texto' };
+const labels = {
+  prompt: 'Prompt',
+  snippet: 'Snippet',
+  guide: 'Guia',
+  app: 'Aplicativo',
+  release: 'Versão / atualização',
+  tutorial: 'Tutorial',
+  resource: 'Recurso',
+  announcement: 'Aviso',
+  other: 'Texto',
+};
 const field = (form, label, n) => {
   const wrap = el('label', label);
   wrap.append(n);
@@ -98,7 +108,9 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
     mockText = el('p', 'Escreva seu texto ou importe um arquivo.'),
     mockPhotos = el('div', null, 'library-photo-grid'),
     mockFooter = el('small', 'O arquivo anexado sempre contém o texto completo.');
-  mock.append(mockHeading, mockText, mockPhotos, mockFooter);
+  const mockDetails = el('div', null, 'library-preview-details'),
+    mockLink = el('span', 'Abrir recurso ↗', 'library-preview-resource');
+  mock.append(mockHeading, mockDetails, mockText, mockPhotos, mockFooter, mockLink);
   preview.append(mock);
   preview.append(
     el(
@@ -120,6 +132,34 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   const format = field(row, 'Formato do arquivo', el('select'));
   format.append(new Option('Texto (.txt)', 'txt'), new Option('Markdown (.md)', 'md'));
   format.value = post?.data.format ?? 'txt';
+  const metadata = el('div', null, 'library-editor-row');
+  fields.append(metadata);
+  const project = field(metadata, 'Projeto / aplicativo', el('input'));
+  project.maxLength = 80;
+  project.value = post?.data.project ?? '';
+  const version = field(metadata, 'Versão', el('input'));
+  version.maxLength = 40;
+  version.placeholder = 'Ex.: 1.2.0';
+  version.value = post?.data.version ?? '';
+  const platform = field(metadata, 'Plataforma', el('select'));
+  for (const [v, l] of Object.entries({
+    '': 'Não se aplica',
+    windows: 'Windows',
+    linux: 'Linux',
+    macos: 'macOS',
+    android: 'Android',
+    ios: 'iOS',
+    web: 'Web',
+    'cross-platform': 'Multiplataforma',
+    other: 'Outra',
+  }))
+    platform.append(new Option(l, v));
+  platform.value = post?.data.platform ?? '';
+  const url = field(metadata, 'Link do projeto ou recurso · HTTPS', el('input'));
+  url.type = 'url';
+  url.maxLength = 1500;
+  url.placeholder = 'https://';
+  url.value = post?.data.url ?? '';
   const tags = field(fields, 'Tags · separadas por vírgula', el('input'));
   tags.value = post?.data.tags.join(', ') ?? '';
   tags.placeholder = 'Ex.: modelos, pesquisa, comunidade';
@@ -169,19 +209,40 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   fields.append(publishing);
   const publish = el('input');
   publish.type = 'checkbox';
-  publish.checked = Boolean(settings?.channelId) && (!post || post.delivery?.status === 'SENT');
+  publish.checked = !post || post.delivery?.status === 'SENT';
   const check = el('label', 'Publicar também no Discord', 'library-check');
   check.prepend(publish);
   publishing.append(check);
-  const destination = el(
-    'p',
-    settings?.channelId
-      ? `Destino: #${settings.channels?.find((c) => c.id === settings.channelId)?.name ?? 'canal configurado'}`
-      : 'Escolha um canal em Canal e automações para ativar a publicação no Discord.',
-    'library-caption',
+  const channel = field(publishing, 'Canal de destino no Discord', el('select'));
+  channel.append(new Option('Selecione o canal…', ''));
+  for (const c of (settings?.channels ?? []).filter((c) => c.type === 0))
+    channel.append(new Option(`# ${c.name}`, c.id));
+  const boundChannel = post?.data.channelId;
+  if (boundChannel && ![...channel.options].some((o) => o.value === boundChannel))
+    channel.append(new Option('Canal original', boundChannel));
+  channel.value = boundChannel || settings?.categoryChannels?.[category.value] || settings?.channelId || '';
+  channel.disabled = Boolean(boundChannel);
+  publishing.append(
+    el(
+      'p',
+      boundChannel
+        ? 'A atualização usa a mesma mensagem e o mesmo canal.'
+        : 'Escolha aqui o destino. Canais fora dos padrões exigem sua permissão de enviar mensagens.',
+      'library-caption',
+    ),
   );
-  publishing.append(destination);
-  publish.disabled = !settings?.channelId;
+  const attachFile = el('input');
+  attachFile.type = 'checkbox';
+  attachFile.checked = post?.data.attachFile !== false;
+  const attachLabel = el('label', 'Anexar também o texto completo em TXT / MD', 'library-check');
+  attachLabel.prepend(attachFile);
+  publishing.append(attachLabel);
+  publishing.append(el('small', 'Textos acima do limite de uma mensagem sempre incluem o arquivo completo.'));
+  category.addEventListener('change', () => {
+    if (!boundChannel)
+      channel.value = settings?.categoryChannels?.[category.value] || settings?.channelId || channel.value;
+    previewUpdate();
+  });
   const footer = el('div', null, 'library-editor-footer');
   fields.append(footer);
   const cancel = el('button', 'Cancelar', 'button ghost');
@@ -191,12 +252,22 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
   submit.type = 'submit';
   footer.append(cancel, submit);
   function previewUpdate() {
+    mockDetails.replaceChildren();
+    for (const [label, value] of [
+      ['Projeto', project.value],
+      ['Versão', version.value],
+      ['Plataforma', platform.selectedOptions[0]?.textContent],
+    ])
+      if (value && value !== 'Não se aplica') mockDetails.append(el('small', `${label}: ${value}`));
+    mockLink.hidden = !url.value;
     mockHeading.textContent = title.value || 'Título da publicação';
     mockText.textContent =
       body.value.length > 3000
         ? body.value.slice(0, 2960) + '\n\nConteúdo completo em anexo.'
         : body.value || 'Escreva seu texto ou importe um arquivo.';
-    mockFooter.textContent = `${format.value.toUpperCase()} completo em anexo · ${labels[category.value]}`;
+    mockFooter.textContent = `${labels[category.value]}${version.value ? ' · v' + version.value : ''}${attachFile.checked || body.value.length > 3000 ? ' · ' + format.value.toUpperCase() + ' completo em anexo' : ''}`;
+    channel.required = publish.checked;
+    channel.parentElement.hidden = !publish.checked;
     count.textContent = `${new Intl.NumberFormat('pt-BR').format(body.value.length)} caracteres`;
     submit.textContent = publish.checked
       ? post
@@ -206,7 +277,8 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
         ? 'Salvar alterações'
         : 'Salvar na biblioteca';
   }
-  for (const n of [title, body, format, category, publish]) n.addEventListener('input', previewUpdate);
+  for (const n of [title, body, format, category, publish, project, version, platform, url, attachFile])
+    n.addEventListener('input', previewUpdate);
   function updatePhotos() {
     mockPhotos.replaceChildren();
     objects.splice(0).forEach((u) => URL.revokeObjectURL(u));
@@ -294,7 +366,14 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
     d.error.textContent = '';
     try {
       if (new TextEncoder().encode(body.value).byteLength > 1_000_000) throw Error('O texto excede 1 MB.');
+      if (publish.checked && !channel.value)
+        throw Error('Selecione o canal de destino para publicar no Discord.');
       const draft = {
+        project: project.value,
+        version: version.value,
+        platform: platform.value,
+        url: url.value,
+        attachFile: attachFile.checked,
         title: title.value,
         body: body.value,
         category: category.value,
@@ -309,6 +388,7 @@ export async function showLibraryEditor({ post, root, base, api, demo, toast, di
       const payload = {
         draft,
         publishToDiscord: publish.checked,
+        ...(publish.checked ? { channelId: channel.value } : {}),
         ...(chosenPhotos.length ? { images: preparedImages } : remove.checked ? { images: [] } : {}),
       };
       if (!post) payload.requestId = requestId;

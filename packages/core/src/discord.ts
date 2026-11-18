@@ -93,6 +93,31 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     const roles = (await this.rest.get(Routes.guildRoles(guildId))) as APIRole[];
     return roles.filter((role) => role.id !== guildId).map(({ id, name }) => ({ id, name }));
   }
+  async publicationChannels(a: Actor) {
+    const [channels, c] = await Promise.all([
+      this.rest.get(Routes.guildChannels(a.guildId)) as Promise<APIChannel[]>,
+      this.context(a.guildId, a.userId),
+    ]);
+    return channels
+      .filter(
+        (channel) =>
+          channel.type === ChannelType.GuildText &&
+          Boolean(
+            channelPermissions(
+              c.permissions,
+              a.guildId,
+              c.member.roles,
+              a.userId,
+              channel.permission_overwrites ?? [],
+            ) & P.ViewChannel,
+          ),
+      )
+      .map((channel) => ({
+        id: channel.id,
+        name: 'name' in channel ? channel.name : null,
+        type: channel.type,
+      }));
+  }
   async memberIdentity(guildId: string, userId: string) {
     const member = (await this.rest.get(Routes.guildMember(guildId, userId))) as APIGuildMember;
     requireThat(member.user, 'NOT_FOUND', 'Membro não encontrado.');
@@ -112,6 +137,22 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     );
     requireThat(await this.canView(a, channelId), 'FORBIDDEN', 'Canal inacessível.');
     return channel;
+  }
+  async canSend(a: Actor, channelId: string) {
+    const [c, channel] = await Promise.all([
+      this.context(a.guildId, a.userId),
+      this.rest.get(Routes.channel(channelId)) as Promise<APIChannel>,
+    ]);
+    if (!('guild_id' in channel) || channel.guild_id !== a.guildId || channel.type !== ChannelType.GuildText)
+      return false;
+    const permissions = channelPermissions(
+      c.permissions,
+      a.guildId,
+      c.member.roles,
+      a.userId,
+      'permission_overwrites' in channel ? (channel.permission_overwrites ?? []) : [],
+    );
+    return Boolean(permissions & P.ViewChannel && permissions & P.SendMessages);
   }
   async context(guildId: string, userId: string) {
     const [guild, roles, member] = await Promise.all([

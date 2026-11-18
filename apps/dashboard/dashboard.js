@@ -1,3 +1,4 @@
+import { renderServerLogs } from './server-logs.js';
 import { renderSettings } from './settings.js';
 import { renderLibrary } from './library.js';
 const $ = (id) => document.getElementById(id);
@@ -5,7 +6,7 @@ let readSettings = () => ({});
 const pages = [
   ['overview', 'Visão geral', '◫', 'WORKSPACE'],
   ['members', 'Membros', '♧'],
-  ['jailbreak', 'Jailbreak e snippets', '⌘', 'BIBLIOTECA'],
+  ['jailbreak', 'Publicações dev', '⌘', 'BIBLIOTECA'],
   ['challenges', 'Desafios', '⌘', 'COMUNIDADE'],
   ['battles', 'Duelos e torneios', '⚔'],
   ['levels', 'XP e níveis', '↗'],
@@ -24,7 +25,8 @@ const pages = [
   ['staff', 'Equipe e staff', '♧'],
   ['access', 'Acesso ao painel', '⌑'],
   ['roles', 'Gerenciar cargos', '⚑'],
-  ['audit', 'Auditoria', '≡'],
+  ['server-logs', 'Logs do servidor', '≡'],
+  ['audit', 'Auditoria do painel', '≡'],
   ['settings', 'Configurações', '⚙'],
 ];
 let page = 'overview',
@@ -346,10 +348,25 @@ async function navigate(next) {
   $('settings').classList.toggle('hidden', page !== 'settings');
   const owner = guilds.find((guild) => guild.id === guildId)?.owner;
   document.querySelector('[data-page="access"]').classList.toggle('hidden', !owner && !demo);
-  const customPages = ['jailbreak', 'communications', 'identity', 'staff', 'roles', 'access', 'stickers'];
+  const customPages = [
+    'server-logs',
+    'jailbreak',
+    'communications',
+    'identity',
+    'staff',
+    'roles',
+    'access',
+    'stickers',
+  ];
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    if (page === 'server-logs') {
+      $('primary').classList.add('hidden');
+      $('subtitle').textContent = 'Mudanças, responsáveis e histórico técnico do servidor.';
+      await renderServerLogs($('server-logs-panel'), { api, guildId, demo, toast });
+      return;
+    }
     if (page === 'jailbreak') {
       $('primary').classList.add('hidden');
       $('subtitle').textContent = 'O conhecimento da comunidade, do Discord para sua biblioteca.';

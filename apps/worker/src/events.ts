@@ -1,3 +1,4 @@
+import { serverLogSettingsSchema, type ServerLogEvent } from '@dev/core';
 import { createHash } from 'node:crypto';
 import { REST, Routes, type APIEmbed } from 'discord.js';
 import type { PrismaClient } from '@prisma/client';
@@ -22,6 +23,51 @@ export class DiscordNotifications implements NotificationPort {
 export async function deliverEvent(db: PrismaClient, port: NotificationPort, eventId: string) {
   const event = await db.outboxEvent.findUnique({ where: { id: eventId } });
   if (!event || event.deliveredAt) return;
+  if (event.type === 'serverlog.recorded') {
+    const { logKey } = event.payload as { logKey: string };
+    const [row, settings] = await Promise.all([
+      db.domainRecord.findUnique({
+        where: { guildId_kind_key: { guildId: event.guildId, kind: 'server_log', key: logKey } },
+      }),
+      db.domainRecord.findUnique({
+        where: { guildId_kind_key: { guildId: event.guildId, kind: 'settings', key: 'server_logs' } },
+      }),
+    ]);
+    const cfg = serverLogSettingsSchema.parse(settings?.data ?? {}),
+      log = row?.data as ServerLogEvent | undefined;
+    if (row && log && cfg.enabled && cfg.channelId && cfg.categories.includes(log.category)) {
+      try {
+        await port.send(cfg.channelId, log.title, event.id, {
+          title: log.title,
+          color: log.level === 'danger' ? 0xf39d96 : log.level === 'warning' ? 0xe9bd75 : 0x7edec7,
+          description: log.note,
+          fields: [
+            {
+              name: 'Responsável',
+              value: log.actorId
+                ? `<@${log.actorId}>${log.actorName ? ' · ' + log.actorName : ''}`
+                : 'Não informado pelo Discord',
+              inline: true,
+            },
+            {
+              name: 'Alvo',
+              value: (log.targetName ? `${log.targetName} · ` : '') + (log.targetId ?? 'Servidor'),
+              inline: true,
+            },
+            ...(log.channelId ? [{ name: 'Canal', value: `<#${log.channelId}>`, inline: true }] : []),
+            ...log.changes
+              .slice(0, 6)
+              .map((c) => ({ name: c.field, value: `Antes: ${c.before}\nDepois: ${c.after}`.slice(0, 600) })),
+          ],
+          timestamp: row.createdAt.toISOString(),
+          footer: { text: `${log.category} · ${log.source} · ${logKey}` },
+        });
+      } catch (error) {
+        const e = error as { status?: number };
+        if (e.status !== 403 && e.status !== 404) throw error;
+      }
+    }
+  }
   if (event.type === 'audit.created') {
     const payload = event.payload as { auditId: string };
     const [audit, settings] = await Promise.all([

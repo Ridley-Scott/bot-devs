@@ -1,4 +1,5 @@
-import { Client, Events, GatewayIntentBits } from 'discord.js';
+import { bindServerLogs } from './server-logs.js';
+import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, requiredEnv } from '@dev/core';
 import { handleChallenge } from './handler.js';
 import { handleCommunity } from './community-handler.js';
@@ -12,12 +13,19 @@ const messagesEnabled = process.env.ENABLE_MESSAGE_CONTENT?.trim().toLowerCase()
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    ...(messagesEnabled
-      ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMembers]
+    GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildModeration,
+    GatewayIntentBits.GuildMessages,
+    ...((process.env.ENABLE_MEMBER_EVENTS ?? process.env.ENABLE_MESSAGE_CONTENT)?.trim().toLowerCase() ===
+    'true'
+      ? [GatewayIntentBits.GuildMembers]
       : []),
+    ...(messagesEnabled ? [GatewayIntentBits.MessageContent] : []),
   ],
+  partials: [Partials.Message, Partials.Channel, Partials.GuildMember],
   allowedMentions: { parse: [] },
 });
+bindServerLogs(client, router);
 client.once(Events.ClientReady, () => console.log('Bot conectado.'));
 client.on(Events.InteractionCreate, (i) => {
   if (i.isChatInputCommand() && i.commandName === 'jailbreak')

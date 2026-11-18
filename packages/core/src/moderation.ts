@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Kernel, admin, confirm } from './kernel.js';
 import { requireThat, snowflake, type Actor } from './schemas.js';
 import { redactSecrets } from './questions.js';
+import { storeServerLog } from './server-log-store.js';
 export const moderationInput = z
   .object({
     userId: snowflake.optional(),
@@ -88,6 +89,24 @@ export class ModerationService {
     } catch (error) {
       await this.kernel.run(system, async (ctx) => {
         await ctx.put('moderation_case', caseId, action, { status: 'RETRYING' });
+        await storeServerLog(
+          ctx.tx,
+          guildId,
+          {
+            category: 'moderation',
+            event: 'moderation.failed',
+            title: 'Ação de moderação aguardando nova tentativa',
+            actorId: action.actorId,
+            targetId: action.userId ?? caseId,
+            channelId: action.channelId,
+            source: 'bot',
+            level: 'warning',
+            changes: [{ field: 'Ação', before: 'Solicitada', after: action.action }],
+            note: 'Falha de dependência ou permissão. A conclusão não foi confirmada.',
+          },
+          ctx.now,
+          `mod-failed:${caseId}`,
+        );
         await ctx.tx.auditLog.create({
           data: {
             guildId,
@@ -102,6 +121,24 @@ export class ModerationService {
     }
     await this.kernel.run(system, async (ctx) => {
       await ctx.put('moderation_case', caseId, action, { status: 'APPLIED' });
+      await storeServerLog(
+        ctx.tx,
+        guildId,
+        {
+          category: 'moderation',
+          event: 'moderation.applied',
+          title: 'Ação de moderação aplicada',
+          actorId: action.actorId,
+          targetId: action.userId ?? caseId,
+          channelId: action.channelId,
+          source: 'bot',
+          level: 'warning',
+          changes: [{ field: 'Ação', before: 'Solicitada', after: action.action }],
+          note: 'Execução confirmada pelo bot. O motivo privado não é copiado.',
+        },
+        ctx.now,
+        `mod-applied:${caseId}`,
+      );
     });
   }
   async warnings(a: Actor, userId?: string, removeId?: string, confirmed = false) {

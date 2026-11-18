@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { randomUUID, createHash } from 'node:crypto';
 import sharp from 'sharp';
+import { PermissionFlagsBits as P, Routes } from 'discord.js';
 import {
   TextLibrary,
   LibraryPublisher,
@@ -286,4 +287,103 @@ test('API de publicação e fotos exige sessão/CSRF e aceita MD com foto por up
   } finally {
     await app.close();
   }
+});
+
+test('canal escolhido no editor funciona sem padrão e é revalidado antes do envio', async () => {
+  await library.configure(manager, {});
+  gateway.canSend = vi.fn(async () => true);
+  const post = await library.publish(
+    member,
+    {
+      title: 'Ferramenta local',
+      body: 'Aplicativo da comunidade',
+      category: 'app',
+      project: 'Studio',
+      version: '1.2',
+      platform: 'windows',
+      url: 'https://example.com/app',
+      attachFile: false,
+    },
+    randomUUID(),
+  );
+  await publisher.request(member, post.key, config.channelId);
+  await publisher.deliver(member.guildId, post.key);
+  expect(send.mock.calls[0]![1].files).toEqual([]);
+  expect(send.mock.calls[0]![1].body.embeds[0].fields).toContainEqual({
+    name: 'Versão',
+    value: '1.2',
+    inline: true,
+  });
+  expect(send.mock.calls[0]![1].body.components[0].components[0].url).toBe('https://example.com/app');
+  expect((await library.list(member, { q: 'Studio' })).total).toBe(1);
+  const next = await library.publish(member, { ...draft, category: 'release' }, randomUUID());
+  await publisher.request(member, next.key, config.channelId);
+  gateway.canSend = vi.fn(async () => false);
+  await expect(publisher.deliver(member.guildId, next.key)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+test('padrões por categoria delegam publicação; outro destino exige permissão e não muda mensagem já vinculada', async () => {
+  const channel = '77777777777777777';
+  gateway.canSend = vi.fn(async () => false);
+  await library.configure(manager, { categoryChannels: { release: channel } });
+  const post = await library.publish(member, { ...draft, category: 'release' }, randomUUID());
+  await publisher.request(member, post.key);
+  await publisher.deliver(member.guildId, post.key);
+  expect(send.mock.calls[0]![0]).toContain(channel);
+  await expect(publisher.request(member, post.key, config.channelId)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  gateway.canSend = vi.fn(async () => true);
+  await expect(publisher.request(member, post.key, config.channelId)).rejects.toMatchObject({
+    code: 'CHANNEL_CHANGED',
+  });
+});
+test('texto longo mantém arquivo mesmo com opção desligada; metadados rejeitam URLs perigosas', async () => {
+  const post = await library.publish(
+    member,
+    { ...draft, attachFile: false, category: 'tutorial' },
+    randomUUID(),
+  );
+  await publisher.request(member, post.key);
+  await publisher.deliver(member.guildId, post.key);
+  expect(send.mock.calls[0]![1].files[0].data.toString()).toBe(draft.body);
+  for (const url of ['javascript:alert(1)', 'http://example.com', 'https://user:secret@example.com'])
+    await expect(library.publish(member, { ...draft, url }, randomUUID())).rejects.toThrow();
+  for (const category of ['app', 'release', 'tutorial', 'resource', 'announcement'])
+    expect(
+      (await library.publish(member, { ...draft, title: 'Categoria ' + category, category }, randomUUID()))
+        .data,
+    ).toMatchObject({ category });
+});
+
+test('lista de destinos omite canais privados e envio avulso considera sobrescritas do membro', async () => {
+  const base = P.ViewChannel | P.SendMessages;
+  gateway.context = vi.fn(async () => ({ permissions: base, member: { roles: [] } }) as never);
+  const channels = [
+    {
+      id: config.channelId,
+      type: 0,
+      name: 'projetos',
+      guild_id: member.guildId,
+      permission_overwrites: [{ id: member.userId, type: 1, allow: '0', deny: String(P.SendMessages) }],
+    },
+    {
+      id: '77777777777777777',
+      type: 0,
+      name: 'privado',
+      guild_id: member.guildId,
+      permission_overwrites: [{ id: member.guildId, type: 0, allow: '0', deny: String(P.ViewChannel) }],
+    },
+  ];
+  gateway.rest.get = vi.fn(async (route) =>
+    route === Routes.guildChannels(member.guildId) ? channels : channels[0],
+  ) as never;
+  expect(await gateway.publicationChannels(member)).toEqual([
+    { id: config.channelId, name: 'projetos', type: 0 },
+  ]);
+  expect(await gateway.canSend(member, config.channelId)).toBe(false);
+  channels[0]!.permission_overwrites = [];
+  expect(await gateway.canSend(member, config.channelId)).toBe(true);
+  channels[0]!.guild_id = '99999999999999999';
+  expect(await gateway.canSend(member, config.channelId)).toBe(false);
 });

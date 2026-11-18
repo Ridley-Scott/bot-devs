@@ -3,6 +3,17 @@ import { z } from 'zod';
 import { Kernel, admin, toJson, type Context } from './kernel.js';
 import { requireThat, DomainError, type Actor } from './schemas.js';
 import { prepareLibraryPhotos, type LibraryUpload, type LibraryPhoto } from './library-media.js';
+export const publicationCategories = [
+  'prompt',
+  'snippet',
+  'guide',
+  'app',
+  'release',
+  'tutorial',
+  'resource',
+  'announcement',
+  'other',
+] as const;
 
 export const librarySettingsSchema = z
   .object({
@@ -27,15 +38,43 @@ export const librarySettingsSchema = z
       .max(30)
       .default([]),
     helperCooldownSeconds: z.number().int().min(30).max(3600).default(90),
+    categoryChannels: z
+      .partialRecord(
+        z.enum(publicationCategories),
+        z
+          .string()
+          .regex(/^\d{17,20}$/)
+          .or(z.literal('')),
+      )
+      .default({}),
   })
   .strict();
 export const libraryDraftSchema = z
   .object({
     title: z.string().trim().min(3).max(120),
     body: z.string().min(1).max(1_000_000),
-    category: z.enum(['prompt', 'snippet', 'guide', 'other']).default('prompt'),
+    category: z.enum(publicationCategories).default('prompt'),
     tags: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
     format: z.enum(['txt', 'md']).default('txt'),
+    project: z.string().trim().max(80).default(''),
+    version: z.string().trim().max(40).default(''),
+    platform: z
+      .enum(['', 'windows', 'linux', 'macos', 'android', 'ios', 'web', 'cross-platform', 'other'])
+      .default(''),
+    url: z
+      .string()
+      .max(1500)
+      .refine((s) => {
+        if (!s) return true;
+        try {
+          const u = new URL(s);
+          return u.protocol === 'https:' && !u.username && !u.password;
+        } catch {
+          return false;
+        }
+      }, 'Use um link HTTPS válido, sem credenciais.')
+      .default(''),
+    attachFile: z.boolean().default(true),
   })
   .strict();
 export type LibraryDraft = z.infer<typeof libraryDraftSchema>;
@@ -202,7 +241,8 @@ export class TextLibrary {
       const id = randomUUID();
       const data: Publication = {
         ...draft,
-        search: `${draft.title} ${draft.tags.join(' ')} ${draft.category}`.toLowerCase(),
+        search:
+          `${draft.title} ${draft.project} ${draft.version} ${draft.platform} ${draft.tags.join(' ')} ${draft.category}`.toLowerCase(),
         source: source ? 'discord' : 'panel',
         ...source,
         revision: 1,
@@ -305,7 +345,7 @@ export class TextLibrary {
                 {
                   data: {
                     path: ['category'],
-                    equals: z.enum(['prompt', 'snippet', 'guide', 'other']).parse(query.category),
+                    equals: z.enum(publicationCategories).parse(query.category),
                   },
                 },
               ],
@@ -396,7 +436,8 @@ export class TextLibrary {
       const data = {
         ...row.data,
         ...draft,
-        search: `${draft.title} ${draft.tags.join(' ')} ${draft.category}`.toLowerCase(),
+        search:
+          `${draft.title} ${draft.project} ${draft.version} ${draft.platform} ${draft.tags.join(' ')} ${draft.category}`.toLowerCase(),
         revision: row.data.revision + 1,
         updatedAt: ctx.now.toISOString(),
         ...(photos ? { images: photos.map(({ data: _, ...p }) => p) } : {}),

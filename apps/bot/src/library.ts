@@ -1,5 +1,6 @@
 import {
   AttachmentBuilder,
+  ChannelType,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
   type Message,
@@ -40,6 +41,34 @@ export const libraryCommand = new SlashCommandBuilder()
         o.setName('arquivo').setDescription('Arquivo TXT ou MD em UTF-8, até 256 KiB'),
       )
       .addAttachmentOption((o) => o.setName('foto').setDescription('Foto opcional, até 8 MB'))
+      .addStringOption((o) =>
+        o
+          .setName('categoria')
+          .setDescription('Tipo da publicação')
+          .addChoices(
+            ...[
+              { name: 'Prompt', value: 'prompt' },
+              { name: 'Snippet', value: 'snippet' },
+              { name: 'Guia', value: 'guide' },
+              { name: 'Aplicativo', value: 'app' },
+              { name: 'Versão / atualização', value: 'release' },
+              { name: 'Tutorial', value: 'tutorial' },
+              { name: 'Recurso', value: 'resource' },
+              { name: 'Aviso', value: 'announcement' },
+            ],
+          ),
+      )
+      .addChannelOption((o) =>
+        o
+          .setName('canal')
+          .setDescription('Destino; vazio usa o canal padrão da categoria')
+          .addChannelTypes(ChannelType.GuildText),
+      )
+      .addStringOption((o) => o.setName('projeto').setDescription('Projeto ou aplicativo').setMaxLength(80))
+      .addStringOption((o) => o.setName('versao').setDescription('Versão do projeto').setMaxLength(40))
+      .addStringOption((o) =>
+        o.setName('link').setDescription('Link HTTPS do projeto ou recurso').setMaxLength(1500),
+      )
       .addStringOption((o) =>
         o.setName('tags').setDescription('Até 8 tags separadas por vírgula').setMaxLength(250),
       ),
@@ -90,6 +119,10 @@ export async function handleLibrary(i: ChatInputCommandInteraction, router: Comm
         a,
         {
           title: i.options.getString('titulo', true),
+          category: i.options.getString('categoria') ?? 'prompt',
+          project: i.options.getString('projeto') ?? '',
+          version: i.options.getString('versao') ?? '',
+          url: i.options.getString('link') ?? '',
           body,
           format: file?.name.toLowerCase().endsWith('.md') ? 'md' : 'txt',
           tags: (i.options.getString('tags') ?? '')
@@ -103,8 +136,10 @@ export async function handleLibrary(i: ChatInputCommandInteraction, router: Comm
       );
       const publisher = new LibraryPublisher(lib, router.discord),
         cfg = await lib.settings(a);
-      if (cfg.channelId) {
-        await publisher.request(a, post.key);
+      const destination =
+        i.options.getChannel('canal')?.id || cfg.categoryChannels[post.data.category] || cfg.channelId;
+      if (destination) {
+        await publisher.request(a, post.key, destination);
         await publisher.deliver(a.guildId, post.key).catch(() => {});
       }
       const delivery = await publisher.status(a, post.key);
@@ -112,7 +147,7 @@ export async function handleLibrary(i: ChatInputCommandInteraction, router: Comm
         content:
           delivery?.status === 'SENT'
             ? `Publicado no Discord e na biblioteca: ${delivery.url}`
-            : `Salvo na biblioteca. ${cfg.channelId ? 'Envio ao Discord em processamento; acompanhe pelo painel.' : 'O administrador pode escolher o canal no painel para publicar no Discord.'} Referência: ${post.key}`,
+            : `Salvo na biblioteca. ${destination ? 'Envio ao Discord em processamento; acompanhe pelo painel.' : 'Escolha um canal na opção canal ou no editor do painel.'} Referência: ${post.key}`,
       });
     } else if (action === 'ver') {
       const post = await lib.read(a, i.options.getString('id', true));

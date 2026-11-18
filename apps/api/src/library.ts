@@ -3,6 +3,7 @@ import {
   TextLibrary,
   LibraryPublisher,
   libraryDraftSchema,
+  publicationCategories,
   libraryUploadSchema,
   librarySettingsSchema,
   requireThat,
@@ -20,10 +21,10 @@ export function registerLibrary(
   const library = new TextLibrary(router.kernel, router.discord);
   const publisher = new LibraryPublisher(library, router.discord);
   const uploads = z.array(libraryUploadSchema).max(2);
-  async function publishSaved(a: Actor, postId: string, requested: boolean) {
+  async function publishSaved(a: Actor, postId: string, requested: boolean, channelId?: string) {
     if (!requested) return undefined;
     try {
-      await publisher.request(a, postId);
+      await publisher.request(a, postId, channelId);
       await publisher.deliver(a.guildId, postId).catch(() => {});
     } catch (error) {
       return `Salvo na biblioteca. Envio ao Discord: ${friendlyError(error)}`;
@@ -39,7 +40,7 @@ export function registerLibrary(
         q: z.string().max(100).optional(),
         saved: z.enum(['true', 'false']).optional(),
         page: z.coerce.number().int().min(0).max(49).optional(),
-        category: z.enum(['prompt', 'snippet', 'guide', 'other']).optional(),
+        category: z.enum(publicationCategories).optional(),
       })
       .strict()
       .parse(req.query);
@@ -65,7 +66,7 @@ export function registerLibrary(
     const a = await actor(req);
     return {
       ...(await library.settings(a)),
-      channels: await router.discord.dashboardChannels(a.guildId),
+      channels: await router.discord.publicationChannels(a),
       roles: await router.discord.dashboardRoles(a.guildId),
     };
   });
@@ -74,6 +75,8 @@ export function registerLibrary(
     const input = librarySettingsSchema.parse(req.body);
     requireThat(a.admin, 'FORBIDDEN', 'Somente administradores podem configurar a captura.');
     if (input.channelId) await router.discord.assertChannel(a, input.channelId, 0);
+    for (const channelId of Object.values(input.categoryChannels))
+      if (channelId) await router.discord.assertChannel(a, channelId, 0);
     return library.configure(a, input);
   });
   app.get(`${base}/:id`, async (req) => {
@@ -102,8 +105,16 @@ export function registerLibrary(
   app.post(`${base}/:id/publish`, async (req) => {
     const a = await actor(req, true);
     const postId = id(req);
-    z.object({}).strict().parse(req.body);
-    await publisher.request(a, postId);
+    const { channelId } = z
+      .object({
+        channelId: z
+          .string()
+          .regex(/^\d{17,20}$/)
+          .optional(),
+      })
+      .strict()
+      .parse(req.body);
+    await publisher.request(a, postId, channelId);
     await publisher.deliver(a.guildId, postId).catch(() => {});
     return publisher.status(a, postId);
   });
@@ -115,11 +126,15 @@ export function registerLibrary(
         draft: libraryDraftSchema,
         images: uploads.default([]),
         publishToDiscord: z.boolean().default(false),
+        channelId: z
+          .string()
+          .regex(/^\d{17,20}$/)
+          .optional(),
       })
       .strict()
       .parse(req.body);
     const row = await library.publish(a, input.draft, input.requestId, undefined, input.images);
-    const publicationWarning = await publishSaved(a, row.key, input.publishToDiscord);
+    const publicationWarning = await publishSaved(a, row.key, input.publishToDiscord, input.channelId);
     return { ...row, publicationWarning, delivery: await publisher.status(a, row.key) };
   });
   app.patch(`${base}/:id`, { bodyLimit: 14_000_000 }, async (req) => {
@@ -132,6 +147,10 @@ export function registerLibrary(
             draft: libraryDraftSchema,
             images: uploads.optional(),
             publishToDiscord: z.boolean().default(false),
+            channelId: z
+              .string()
+              .regex(/^\d{17,20}$/)
+              .optional(),
           })
           .strict(),
         libraryDraftSchema,
@@ -147,6 +166,7 @@ export function registerLibrary(
       a,
       postId,
       'publishToDiscord' in input && input.publishToDiscord,
+      'channelId' in input ? input.channelId : undefined,
     );
     return { ...row, publicationWarning, delivery: await publisher.status(a, postId) };
   });

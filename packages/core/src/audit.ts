@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
+import { projectServerAudit } from './server-log-store.js';
 export async function recordAudit(tx: Prisma.TransactionClient, data: Prisma.AuditLogUncheckedCreateInput) {
   const audit = await tx.auditLog.create({ data });
+  await projectServerAudit(tx, data);
   const settings = await tx.domainRecord.findUnique({
     where: { guildId_kind_key: { guildId: data.guildId, kind: 'settings', key: 'logs' } },
   });

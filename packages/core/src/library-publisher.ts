@@ -50,7 +50,7 @@ export class LibraryPublisher {
         : d,
     );
   }
-  async request(a: Actor, id: string) {
+  async request(a: Actor, id: string, selectedChannelId?: string) {
     const post = await this.library.read(a, id);
     requireThat(
       post.canEdit,
@@ -58,17 +58,25 @@ export class LibraryPublisher {
       'Somente o autor ou moderador pode publicar este texto no Discord.',
     );
     const cfg = await this.library.settings(a);
+    const destination =
+      selectedChannelId || post.data.channelId || cfg.categoryChannels[post.data.category] || cfg.channelId;
     requireThat(
-      cfg.channelId,
+      destination && /^\d{17,20}$/.test(destination),
       'CHANNEL_REQUIRED',
-      'Escolha o canal em Canal e automações antes de publicar no Discord.',
+      'Selecione o canal de destino no editor.',
     );
-    await this.discord.assertChannel(a, cfg.channelId, 0);
-    // Captured posts are never silently copied from one channel into a different one.
+    await this.discord.assertChannel(a, destination, 0);
+    const delegated =
+      destination === cfg.channelId || Object.values(cfg.categoryChannels).includes(destination);
     requireThat(
-      !post.data.channelId || post.data.channelId === cfg.channelId,
+      a.admin || delegated || (await this.discord.canSend(a, destination)),
+      'FORBIDDEN',
+      'Você precisa poder enviar mensagens neste canal ou usar um destino autorizado pelo administrador.',
+    );
+    requireThat(
+      !post.data.channelId || post.data.channelId === destination,
       'CHANNEL_CHANGED',
-      'O canal deste texto mudou. Crie uma nova publicação para escolher outro destino.',
+      'Esta publicação está vinculada ao canal original. Crie outra para mudar o destino.',
     );
     return this.library.kernel.run(a, async (ctx) => {
       const current = await ctx.must<Publication>('jailbreak_post', id);
@@ -81,9 +89,20 @@ export class LibraryPublisher {
         (await ctx.get('settings', 'jailbreak_library', false))?.data ?? {},
       );
       requireThat(
-        settings.channelId === cfg.channelId,
+        settings.channelId === cfg.channelId &&
+          JSON.stringify(settings.categoryChannels) === JSON.stringify(cfg.categoryChannels),
         'SETTINGS_CHANGED',
-        'O canal mudou. Atualize o painel e tente novamente.',
+        'Os destinos mudaram. Atualize o editor e tente novamente.',
+      );
+      requireThat(
+        !current.data.channelId || current.data.channelId === destination,
+        'CHANNEL_CHANGED',
+        'Outra solicitação já vinculou esta publicação a outro canal.',
+      );
+      requireThat(
+        current.userId === a.userId || a.admin || a.roles.some((r) => settings.moderatorRoleIds.includes(r)),
+        'FORBIDDEN',
+        'A permissão de moderar esta publicação foi removida.',
       );
       requireThat(
         a.admin ||
@@ -103,7 +122,7 @@ export class LibraryPublisher {
         ...(busy ? old!.data : {}),
         status: busy ? 'SENDING' : 'QUEUED',
         revision: current.data.revision,
-        channelId: cfg.channelId,
+        channelId: destination,
         requestedBy: a.userId,
         messageId: old?.data.messageId,
         url: old?.data.url,
@@ -113,7 +132,7 @@ export class LibraryPublisher {
       // Keep channel visibility for panel-created posts too.
       await ctx.tx.domainRecord.update({
         where: { id: current.id },
-        data: { data: toJson({ ...current.data, channelId: cfg.channelId }) },
+        data: { data: toJson({ ...current.data, channelId: destination }) },
       });
       await ctx.put('library_delivery', id, data);
       await ctx.emit(
@@ -159,11 +178,6 @@ export class LibraryPublisher {
           })
         )?.data ?? {},
       );
-      requireThat(
-        settings.channelId === delivery.channelId,
-        'CHANNEL_CHANGED',
-        'O canal de publicação mudou.',
-      );
       requireThat(delivery.requestedBy, 'FORBIDDEN', 'Solicitante do envio indisponível.');
       let requester = await this.discord.actor(guildId, delivery.requestedBy);
       if (
@@ -187,16 +201,29 @@ export class LibraryPublisher {
         'O cargo de publicação foi removido.',
       );
       await this.discord.assertChannel(requester, delivery.channelId, 0);
+      requireThat(
+        requester.admin ||
+          delivery.channelId === settings.channelId ||
+          Object.values(settings.categoryChannels).includes(delivery.channelId) ||
+          (await this.discord.canSend(requester, delivery.channelId)),
+        'FORBIDDEN',
+        'A permissão de envio ao canal foi removida.',
+      );
       const photos = await kernel.db.domainRecord.findMany({
         where: { guildId, kind: 'library_image', key: { startsWith: `${id}:` } },
         orderBy: { key: 'asc' },
       });
+      const attachText = post.attachFile !== false || post.body.length > 3000;
       const files = [
-        {
-          name: `publicacao-${id}.${post.format ?? 'txt'}`,
-          data: Buffer.from(post.body, 'utf8'),
-          contentType: 'text/plain; charset=utf-8',
-        },
+        ...(attachText
+          ? [
+              {
+                name: `publicacao-${id}.${post.format ?? 'txt'}`,
+                data: Buffer.from(post.body, 'utf8'),
+                contentType: 'text/plain; charset=utf-8',
+              },
+            ]
+          : []),
         ...photos.map((row) => {
           const photo = row.data as unknown as LibraryPhoto;
           return { name: photo.name, data: Buffer.from(photo.data, 'base64'), contentType: photo.mime };
@@ -211,13 +238,24 @@ export class LibraryPublisher {
           title: post.title,
           description: preview,
           color: 0x7edec7,
-          footer: { text: `${post.category} · revisão ${post.revision} · conteúdo completo em anexo` },
+          footer: {
+            text: `${post.category} · revisão ${post.revision}${attachText ? ' · conteúdo completo em anexo' : ''}`,
+          },
+          ...(post.url ? { url: post.url } : {}),
+          fields: [
+            ...(post.project ? [{ name: 'Projeto', value: post.project, inline: true }] : []),
+            ...(post.version ? [{ name: 'Versão', value: post.version, inline: true }] : []),
+            ...(post.platform ? [{ name: 'Plataforma', value: post.platform, inline: true }] : []),
+          ],
           ...(photos.length ? { image: { url: 'attachment://foto-1.webp' } } : {}),
         },
         ...(photos.length > 1 ? [{ image: { url: 'attachment://foto-2.webp' }, color: 0x7edec7 }] : []),
       ];
       const body = {
         embeds,
+        components: post.url
+          ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Abrir recurso', url: post.url }] }]
+          : [],
         allowed_mentions: { parse: [] as string[] },
         attachments: files.map((f, index) => ({ id: String(index), filename: f.name })),
         ...(delivery.messageId

@@ -35,6 +35,7 @@ const map = {
   members: 'users',
   challenges: 'code',
   jailbreak: 'book',
+  'server-logs': 'list',
   battles: 'trophy',
   levels: 'chart',
   squads: 'users',
@@ -287,7 +288,8 @@ function init() {
     shortcuts.append(h);
     for (const [id, label, note] of dev
       ? [
-          ['jailbreak', 'Biblioteca Jailbreak', 'Capturar, ler e compartilhar textos'],
+          ['jailbreak', 'Publicações dev', 'Prompts, apps, versões e tutoriais'],
+          ['server-logs', 'Logs do servidor', 'Membros, canais, cargos e moderação'],
           ['challenges', 'Desafios', 'Aprendizado em comunidade'],
           ['questions', 'Central de dúvidas', 'Conecte perguntas e respostas'],
         ]

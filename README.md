@@ -160,3 +160,26 @@ Os testes locais usam PostgreSQL embarcado PGlite com Prisma. `db:verify` aplica
 Desafios possuem tabelas relacionais próprias. Os demais módulos usam agregados tipados em `domain_records`, com chave única `(guild_id, kind, key)`, estado, índice por usuário/prazo e JSON validado por esquema. Saldos e lançamentos ficam em `accounts`/`ledger_entries`. Esse desenho compartilha persistência entre módulos sem criar um subsistema genérico aberto ao cliente. Toda consulta de domínio aplica a guilda; alterações usam bloqueio da linha da guilda e transação. Auditoria e outbox são gravadas na mesma transação.
 
 Históricos de desafios, lançamentos, premiações e auditoria são preservados; remoção de guildas com esses registros é restrita. Submissões são privadas. Dados temporários têm prazo explícito. O executor isolado de código permanece uma etapa futura prevista nos documentos; avaliação atual é manual. Validação real de Discord, OAuth, TLS e build de containers deve ser realizada na hospedagem com as credenciais do operador.
+
+
+### Publicações dev e logs do servidor
+
+Na aba **Publicações dev**, use **Nova publicação** para compartilhar prompts, snippets, guias, aplicativos, versões, tutoriais, recursos e avisos. TXT/MD e fotos continuam disponíveis. O editor permite selecionar o canal na hora, mesmo sem canal padrão, e salvar apenas na biblioteca ao desmarcar **Publicar também no Discord**. Projeto, versão, plataforma e link HTTPS são opcionais. O bot não instala nem executa aplicativos ou textos importados.
+
+**Canal e automações → Canais padrão por tipo** permite destinos específicos para aplicativos, versões e cada outro tipo. A captura e as respostas a perguntas sobre jailbreak usam o canal geral. Publicadores respeitam os cargos autorizados; destinos avulsos exigem também permissão de enviar mensagens no Discord. Mensagens já publicadas mantêm o canal original e são atualizadas no mesmo lugar. Textos longos sempre incluem um arquivo completo, mesmo com o anexo opcional desmarcado. `/jailbreak publicar` também aceita categoria, canal, projeto, versão e link.
+
+Em **Logs do servidor → Configurar registros**, ative o monitoramento, selecione categorias e, opcionalmente, um canal privado de logs. Há registros de membros, cargos, canais, moderação, edição/exclusão de mensagens, calls, comandos, publicações e configurações. A web oferece busca, filtro por categoria/data/responsável, detalhes antes/depois e exportação CSV da página. Só administradores, gestores e cargos explicitamente autorizados podem consultar o histórico; esses cargos também precisam ter acesso ao painel. Os registros são preservados no banco, sem expurgo automático.
+
+O histórico começa após a ativação; eventos de períodos em que o bot estava desligado não podem ser reconstruídos. Entradas/saídas e alterações de membros exigem **Server Members Intent** e `ENABLE_MEMBER_EVENTS=true` (usa `ENABLE_MESSAGE_CONTENT` como padrão compatível). A captura de textos exige **Message Content Intent** e `ENABLE_MESSAGE_CONTENT=true`. Metadados de exclusão/edição e calls usam intents não privilegiados habilitados pelo bot. Para atribuir responsáveis, conceda **Ver registro de auditoria**; para publicar logs, **Ver canal**, **Enviar mensagens** e **Inserir links**. Sem autoria fornecida pelo Discord, o registro informa que o responsável é desconhecido. Acionamentos de comandos não são apresentados como sucesso; moderação solicitada, falha e aplicada têm eventos distintos.
+
+Conteúdos de mensagens, TXT/MD, imagens, argumentos de comandos e motivos privados de moderação não são copiados para os logs. Alterações do painel mostram apenas campos permitidos e valores protegidos. O canal dos próprios logs e canais ignorados não geram ciclos. Falhas de permissão ao enviar ao Discord preservam o registro na web.
+
+Atualize pelo Git privado, com build Docker somente na VPS (o script cria um backup e preserva proxy, ambiente e volumes):
+
+```bash
+cd /opt/bot-devs-source &&
+git fetch origin &&
+git switch master &&
+git pull --ff-only &&
+sh deploy/update-local.sh /opt/bot-devs
+```

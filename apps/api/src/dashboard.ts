@@ -1,3 +1,4 @@
+import { registerServerLogs } from './server-logs.js';
 import { createHash, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -116,6 +117,7 @@ export async function registerDashboard(
   }
   for (const [route, file, type] of [
     ['/library-editor.js', 'library-editor.js', 'text/javascript; charset=utf-8'],
+    ['/server-logs.js', 'server-logs.js', 'text/javascript; charset=utf-8'],
     ['/library.js', 'library.js', 'text/javascript; charset=utf-8'],
     ['/workspace.js', 'workspace.js', 'text/javascript; charset=utf-8'],
     ['/workspace.css', 'workspace.css', 'text/css; charset=utf-8'],
@@ -128,7 +130,10 @@ export async function registerDashboard(
     app.get(route, async (_req, reply) =>
       reply.type(type).send(await readFile(new URL(`../../dashboard/${file}`, import.meta.url), 'utf8')),
     );
-  if (router) registerLibrary(app, router, actor);
+  if (router) {
+    registerLibrary(app, router, actor);
+    registerServerLogs(app, router, actor);
+  }
   app.get('/workspace-font.ttf', async (_req, reply) =>
     reply
       .type('font/ttf')

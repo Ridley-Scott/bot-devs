@@ -5,7 +5,17 @@ const el = (tag, text, cls) => {
   if (cls) n.className = cls;
   return n;
 };
-const labels = { prompt: 'Prompt', snippet: 'Snippet', guide: 'Guia', other: 'Texto' };
+const labels = {
+  prompt: 'Prompt',
+  snippet: 'Snippet',
+  guide: 'Guia',
+  app: 'Aplicativo',
+  release: 'Versão / atualização',
+  tutorial: 'Tutorial',
+  resource: 'Recurso',
+  announcement: 'Aviso',
+  other: 'Texto',
+};
 const demoId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const demoPost = {
   key: demoId,
@@ -56,7 +66,7 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
   const searchButton = el('button', 'Pesquisar', 'button ghost');
   const savedButton = el('button', 'Meus salvos', 'button ghost');
   savedButton.setAttribute('aria-pressed', 'false');
-  const create = el('button', '+ Publicar texto', 'button accent');
+  const create = el('button', '+ Nova publicação', 'button accent');
   const configure = el('button', 'Canal e automações', 'button ghost');
   const categoryFilter = el('select');
   categoryFilter.setAttribute('aria-label', 'Filtrar categoria');
@@ -91,8 +101,13 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
   async function librarySettings() {
     if (demo)
       return {
-        channelId: '55555555555555555',
-        channels: [{ id: '55555555555555555', name: 'jailbreaks', type: 0 }],
+        channelId: '',
+        categoryChannels: {},
+        channels: [
+          { id: '55555555555555555', name: 'jailbreaks', type: 0 },
+          { id: '66666666666666666', name: 'aplicativos', type: 0 },
+          { id: '77777777777777777', name: 'atualizacoes', type: 0 },
+        ],
         roles: [],
         enabled: true,
         canConfigure: false,
@@ -118,6 +133,12 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       reader.replaceChildren();
       for (const b of list.children) b.classList.toggle('selected', b.dataset.id === id);
       const meta = el('div', null, 'library-meta');
+      for (const value of [
+        post.data.project,
+        post.data.version && `v${post.data.version}`,
+        post.data.platform,
+      ])
+        if (value) meta.append(el('span', value, 'subtle-chip'));
       meta.append(
         el('span', labels[post.data.category], 'subtle-chip'),
         el(
@@ -167,6 +188,13 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
         gallery.append(img);
       }
       const actions = el('div', null, 'library-actions');
+      if (post.data.url) {
+        const link = el('a', 'Abrir recurso ↗', 'button ghost');
+        link.href = post.data.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        actions.append(link);
+      }
       const copy = el('button', 'Copiar texto', 'button ghost');
       copy.onclick = async () => {
         try {
@@ -411,6 +439,26 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       channel.append(new Option('Escolha um canal', ''));
       for (const c of s.channels.filter((c) => c.type === 0)) channel.append(new Option(`# ${c.name}`, c.id));
       channel.value = s.channelId ?? '';
+      const categoryDestinations = {};
+      const categoryGroup = el('details');
+      categoryGroup.append(el('summary', 'Canais padrão por tipo de publicação'));
+      form.append(categoryGroup);
+      categoryGroup.append(
+        el(
+          'p',
+          'Opcional. O autor pode escolher o destino no editor. O canal acima continua sendo usado para captura e respostas automáticas.',
+          'library-caption',
+        ),
+      );
+      for (const [key, label] of Object.entries(labels)) {
+        const select = field(categoryGroup, label, el('select'));
+        select.append(new Option('Usar canal geral / escolher no editor', ''));
+        for (const c of s.channels.filter((c) => c.type === 0))
+          select.append(new Option('# ' + c.name, c.id));
+        select.value = s.categoryChannels?.[key] ?? '';
+        categoryDestinations[key] = select;
+      }
+
       const automatic = field(form, 'Republicar capturas pelo bot, com arquivo e fotos', el('input'));
       automatic.type = 'checkbox';
       automatic.checked = s.autoPublishCaptured;
@@ -485,6 +533,11 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
             body: JSON.stringify({
               enabled: enabled.checked,
               channelId: channel.value,
+              categoryChannels: Object.fromEntries(
+                Object.entries(categoryDestinations)
+                  .map(([k, v]) => [k, v.value])
+                  .filter(([, v]) => v),
+              ),
               publisherRoleIds: [...publishers.selectedOptions].map((o) => o.value),
               moderatorRoleIds: [...moderators.selectedOptions].map((o) => o.value),
               autoPublishCaptured: automatic.checked,
