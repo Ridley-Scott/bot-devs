@@ -12,7 +12,7 @@ import {
 } from '@dev/core';
 import { reconcile } from './scheduler.js';
 import { deliverEvent, DiscordNotifications } from './events.js';
-import { communityEvent, maintenance } from './community.js';
+import { communityEvent, maintenance, closeExhaustedLibraryEvent } from './community.js';
 
 const db = database();
 const service = new ChallengeService(db);
@@ -33,7 +33,13 @@ const worker = new Worker(
   },
   { connection, concurrency: 1 },
 );
-worker.on('failed', (job) => console.error('job_failed', { id: job?.id, attempts: job?.attemptsMade }));
+worker.on('failed', (job) => {
+  console.error('job_failed', { id: job?.id, attempts: job?.attemptsMade });
+  if (job?.name === 'event' && job.attemptsMade >= (job.opts.attempts ?? 1))
+    void closeExhaustedLibraryEvent(router, job.data.eventId).catch(() =>
+      console.error('library_dead_letter_failed'),
+    );
+});
 worker.on('error', () => console.error('worker_connection_error'));
 queue.on('error', () => console.error('queue_connection_error'));
 let running = false;

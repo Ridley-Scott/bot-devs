@@ -53,7 +53,7 @@ export async function reconcile(db: PrismaClient, queue: Queue, now = Date.now()
   }
   const events = await db.outboxEvent.findMany({
     where: { deliveredAt: null },
-    select: { id: true },
+    select: { id: true, type: true },
     orderBy: { createdAt: 'asc' },
     take: 500,
   });
@@ -63,7 +63,7 @@ export async function reconcile(db: PrismaClient, queue: Queue, now = Date.now()
       { eventId: event.id },
       {
         jobId: `event-${event.id}`,
-        attempts: 6,
+        attempts: event.type === 'library.publish_requested' ? 8 : 6,
         backoff: { type: 'exponential', delay: 2000 },
         removeOnComplete: true,
         removeOnFail: false,

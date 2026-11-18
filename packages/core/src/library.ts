@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Kernel, admin, toJson, type Context } from './kernel.js';
 import { requireThat, DomainError, type Actor } from './schemas.js';
+import { prepareLibraryPhotos, type LibraryUpload, type LibraryPhoto } from './library-media.js';
 
 export const librarySettingsSchema = z
   .object({
@@ -19,6 +20,13 @@ export const librarySettingsSchema = z
       .array(z.string().regex(/^\d{17,20}$/))
       .max(30)
       .default([]),
+    autoPublishCaptured: z.boolean().default(false),
+    helperEnabled: z.boolean().default(true),
+    helperChannelIds: z
+      .array(z.string().regex(/^\d{17,20}$/))
+      .max(30)
+      .default([]),
+    helperCooldownSeconds: z.number().int().min(30).max(3600).default(90),
   })
   .strict();
 export const libraryDraftSchema = z
@@ -27,16 +35,18 @@ export const libraryDraftSchema = z
     body: z.string().min(1).max(1_000_000),
     category: z.enum(['prompt', 'snippet', 'guide', 'other']).default('prompt'),
     tags: z.array(z.string().trim().min(1).max(32)).max(8).default([]),
+    format: z.enum(['txt', 'md']).default('txt'),
   })
   .strict();
 export type LibraryDraft = z.infer<typeof libraryDraftSchema>;
-type Publication = LibraryDraft & {
+export type Publication = LibraryDraft & {
   search: string;
   source: 'panel' | 'discord';
   channelId?: string;
   messageId?: string;
   revision: number;
   updatedAt: string;
+  images?: { name: string; mime: string; bytes: number }[];
 };
 const keySchema = z.string().uuid();
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -47,7 +57,7 @@ export function decodeLibraryText(bytes: Uint8Array) {
   requireThat(
     bytes.byteLength > 0 && bytes.byteLength <= TXT_LIMIT,
     'FILE_SIZE',
-    'Cada TXT deve ter entre 1 byte e 256 KiB.',
+    'Cada TXT ou MD deve ter entre 1 byte e 256 KiB.',
   );
   let text: string;
   try {
@@ -74,12 +84,16 @@ export async function downloadLibraryText(url: string, fetcher: typeof fetch = f
       !u.port &&
       ['cdn.discordapp.com', 'media.discordapp.net'].includes(u.hostname) &&
       u.pathname.startsWith('/attachments/') &&
-      /\.txt$/i.test(decodeURIComponent(u.pathname)),
+      /\.(txt|md)$/i.test(decodeURIComponent(u.pathname)),
     'FILE_SOURCE',
-    'Use um anexo TXT enviado ao Discord.',
+    'Use um anexo TXT ou MD enviado ao Discord.',
   );
   const response = await fetcher(u.href, { redirect: 'error', signal: AbortSignal.timeout(12000) });
-  requireThat(response.ok && response.body, 'FILE_UNAVAILABLE', 'Não foi possível baixar o TXT.');
+  requireThat(
+    response.ok && response.body,
+    'FILE_UNAVAILABLE',
+    'Não foi possível baixar o arquivo de texto.',
+  );
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -88,7 +102,7 @@ export async function downloadLibraryText(url: string, fetcher: typeof fetch = f
       const part = await reader.read();
       if (part.done) break;
       size += part.value.byteLength;
-      requireThat(size <= TXT_LIMIT, 'FILE_SIZE', 'O TXT excede 256 KiB.');
+      requireThat(size <= TXT_LIMIT, 'FILE_SIZE', 'O arquivo excede 256 KiB.');
       chunks.push(part.value);
     }
   } finally {
@@ -104,9 +118,7 @@ export class TextLibrary {
   ) {}
   private async canRead(a: Actor, post: Publication) {
     return Boolean(
-      a.admin ||
-      post.source === 'panel' ||
-      (post.channelId && (await this.visibility?.canView(a, post.channelId))),
+      a.admin || !post.channelId || (post.channelId && (await this.visibility?.canView(a, post.channelId))),
     );
   }
   private async settingsIn(ctx: Context) {
@@ -133,6 +145,7 @@ export class TextLibrary {
     input: unknown,
     requestId: string,
     source?: { channelId: string; messageId: string },
+    uploads: LibraryUpload[] = [],
   ) {
     const draft = libraryDraftSchema.parse(input);
     requireThat(
@@ -141,6 +154,7 @@ export class TextLibrary {
       'A publicação deve conter texto e ter no máximo 1 MB.',
     );
     const key = source ? undefined : keySchema.parse(requestId);
+    const photos = await prepareLibraryPhotos(uploads);
     return this.kernel.run(a, async (ctx) => {
       const s = await this.settingsIn(ctx);
       requireThat(
@@ -158,7 +172,7 @@ export class TextLibrary {
         );
       const receiptKey = source ? `discord:${source.messageId}` : `${a.userId}:${key}`;
       const receipt = await ctx.get<{ id: string; hash: string }>('library_receipt', receiptKey, false);
-      const hash = digest(JSON.stringify(draft));
+      const hash = digest(JSON.stringify({ draft, photos: photos.map((p) => digest(p.data)) }));
       if (receipt) {
         requireThat(
           receipt.data.hash === hash,
@@ -193,6 +207,7 @@ export class TextLibrary {
         ...source,
         revision: 1,
         updatedAt: ctx.now.toISOString(),
+        images: photos.map(({ data: _, ...p }) => p),
       };
       const row = await ctx.tx.domainRecord.create({
         data: {
@@ -206,6 +221,7 @@ export class TextLibrary {
         },
       });
       await ctx.put('library_receipt', receiptKey, { id, hash });
+      await this.storePhotos(ctx, id, photos);
       await ctx.audit('library.published', id, null, {
         title: draft.title,
         bytes: Buffer.byteLength(draft.body),
@@ -215,7 +231,31 @@ export class TextLibrary {
       return { ...row, data };
     });
   }
-  async list(a: Actor, query: { q?: string; saved?: boolean; page?: number } = {}) {
+  private async storePhotos(ctx: Context, id: string, photos: LibraryPhoto[]) {
+    await ctx.tx.domainRecord.deleteMany({
+      where: { guildId: ctx.actor.guildId, kind: 'library_image', key: { startsWith: `${id}:` } },
+    });
+    for (const [index, photo] of photos.entries())
+      await ctx.tx.domainRecord.create({
+        data: {
+          guildId: ctx.actor.guildId,
+          kind: 'library_image',
+          key: `${id}:${index}`,
+          userId: ctx.actor.userId,
+          data: toJson(photo),
+        },
+      });
+  }
+  async image(a: Actor, id: string, index: number) {
+    await this.read(a, id);
+    requireThat(Number.isInteger(index) && index >= 0 && index < 2, 'NOT_FOUND', 'Foto não encontrada.');
+    const row = await this.kernel.db.domainRecord.findUnique({
+      where: { guildId_kind_key: { guildId: a.guildId, kind: 'library_image', key: `${id}:${index}` } },
+    });
+    requireThat(row, 'NOT_FOUND', 'Foto não encontrada.');
+    return row.data as unknown as LibraryPhoto;
+  }
+  async list(a: Actor, query: { q?: string; category?: string; saved?: boolean; page?: number } = {}) {
     const q = z
       .string()
       .max(100)
@@ -230,15 +270,18 @@ export class TextLibrary {
       .parse(query.page ?? 0);
     const accessible: string[] = [];
     if (!a.admin) {
-      const channels = await this.kernel.db.$queryRaw<
-        { id: string }[]
-      >`SELECT DISTINCT data->>'channelId' AS id FROM domain_records WHERE guild_id=${a.guildId} AND kind='jailbreak_post' AND status='PUBLISHED' AND data->>'source'='discord'`;
+      const rows = await this.kernel.db.$queryRaw<
+        { key: string; channel: string | null }[]
+      >`SELECT key, data->>'channelId' AS channel FROM domain_records WHERE guild_id=${a.guildId} AND kind='jailbreak_post' AND status='PUBLISHED'`;
+      const channels = [...new Set(rows.map((r) => r.channel).filter((c): c is string => Boolean(c)))];
+      const allowed = new Set<string>();
       for (let offset = 0; offset < channels.length; offset += 5)
         await Promise.all(
           channels.slice(offset, offset + 5).map(async (c) => {
-            if (c.id && (await this.visibility?.canView(a, c.id))) accessible.push(c.id);
+            if (await this.visibility?.canView(a, c)) allowed.add(c);
           }),
         );
+      accessible.push(...rows.filter((r) => !r.channel || allowed.has(r.channel)).map((r) => r.key));
     }
     return this.kernel.run(a, async (ctx) => {
       const settings = await this.settingsIn(ctx);
@@ -248,22 +291,35 @@ export class TextLibrary {
         guildId: a.guildId,
         kind: 'jailbreak_post',
         status: 'PUBLISHED',
-        ...(!a.admin
+        ...(!a.admin || query.saved
           ? {
-              OR: [
-                { data: { path: ['source'], equals: 'panel' } },
-                ...accessible.map((id) => ({ data: { path: ['channelId'], equals: id } })),
+              key: {
+                in: query.saved ? [...saved].filter((k) => a.admin || accessible.includes(k)) : accessible,
+              },
+            }
+          : {}),
+        ...(q ? { data: { path: ['search'], string_contains: q } } : {}),
+        ...(query.category
+          ? {
+              AND: [
+                {
+                  data: {
+                    path: ['category'],
+                    equals: z.enum(['prompt', 'snippet', 'guide', 'other']).parse(query.category),
+                  },
+                },
               ],
             }
           : {}),
-        ...(query.saved ? { key: { in: [...saved] } } : {}),
-        ...(q ? { data: { path: ['search'], string_contains: q } } : {}),
       };
       const rows = await ctx.tx.domainRecord.findMany({
         where,
         orderBy: { createdAt: 'desc' },
         skip: page * 20,
         take: 20,
+      });
+      const deliveries = await ctx.tx.domainRecord.findMany({
+        where: { guildId: a.guildId, kind: 'library_delivery', key: { in: rows.map((r) => r.key) } },
       });
       return {
         items: rows.map((row) => {
@@ -273,6 +329,32 @@ export class TextLibrary {
             data: { ...data, preview: body.slice(0, 180) },
             saved: saved.has(row.key),
             canEdit: row.userId === a.userId || this.moderator(a, settings),
+            delivery: (() => {
+              const d = deliveries.find((d) => d.key === row.key)?.data as
+                | {
+                    status?: string;
+                    revision?: number;
+                    url?: string;
+                    channelId?: string;
+                    updatedAt?: string;
+                    error?: string;
+                    leaseUntil?: string;
+                  }
+                | undefined;
+              return d
+                ? {
+                    status:
+                      d.status === 'SENDING' && d.leaseUntil && new Date(d.leaseUntil) < ctx.now
+                        ? 'FAILED'
+                        : d.status,
+                    revision: d.revision,
+                    url: d.url,
+                    channelId: d.channelId,
+                    updatedAt: d.updatedAt,
+                    error: d.error,
+                  }
+                : null;
+            })(),
           };
         }),
         page,
@@ -294,7 +376,7 @@ export class TextLibrary {
       return { ...row, canEdit: row.userId === a.userId || this.moderator(a, await this.settingsIn(ctx)) };
     });
   }
-  async edit(a: Actor, id: string, input: unknown) {
+  async edit(a: Actor, id: string, input: unknown, uploads?: LibraryUpload[]) {
     keySchema.parse(id);
     const draft = libraryDraftSchema.parse(input);
     requireThat(
@@ -302,6 +384,7 @@ export class TextLibrary {
       'TEXT_SIZE',
       'Texto vazio ou maior que 1 MB.',
     );
+    const photos = uploads === undefined ? undefined : await prepareLibraryPhotos(uploads);
     return this.kernel.run(a, async (ctx) => {
       const row = await ctx.must<Publication>('jailbreak_post', id);
       requireThat(
@@ -316,8 +399,10 @@ export class TextLibrary {
         search: `${draft.title} ${draft.tags.join(' ')} ${draft.category}`.toLowerCase(),
         revision: row.data.revision + 1,
         updatedAt: ctx.now.toISOString(),
+        ...(photos ? { images: photos.map(({ data: _, ...p }) => p) } : {}),
       };
       await ctx.tx.domainRecord.update({ where: { id: row.id }, data: { data: toJson(data) } });
+      if (photos) await this.storePhotos(ctx, id, photos);
       await ctx.audit(
         'library.edited',
         id,

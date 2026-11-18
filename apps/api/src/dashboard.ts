@@ -65,7 +65,7 @@ export async function registerDashboard(
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://discord.com",
+      "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://discord.com",
     );
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
@@ -115,6 +115,7 @@ export async function registerDashboard(
     return a;
   }
   for (const [route, file, type] of [
+    ['/library-editor.js', 'library-editor.js', 'text/javascript; charset=utf-8'],
     ['/library.js', 'library.js', 'text/javascript; charset=utf-8'],
     ['/workspace.js', 'workspace.js', 'text/javascript; charset=utf-8'],
     ['/workspace.css', 'workspace.css', 'text/css; charset=utf-8'],

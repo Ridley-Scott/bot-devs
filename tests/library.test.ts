@@ -179,6 +179,7 @@ test('comando inclui ações utilizáveis e não contém execução de conteúdo
     'ver',
     'salvar',
     'salvos',
+    'canal',
   ]);
 });
 test('captura mensagem e todos os TXT no canal configurado, sem executar ou truncar', async () => {

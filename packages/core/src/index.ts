@@ -19,3 +19,5 @@ export * from './administration.js';
 export * from './audit.js';
 export * from './stickers.js';
 export * from './library.js';
+export * from './library-media.js';
+export * from './library-publisher.js';

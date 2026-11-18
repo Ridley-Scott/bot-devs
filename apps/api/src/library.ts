@@ -1,5 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { TextLibrary, librarySettingsSchema, requireThat, type Actor, type CommunityRouter } from '@dev/core';
+import {
+  TextLibrary,
+  LibraryPublisher,
+  libraryDraftSchema,
+  libraryUploadSchema,
+  librarySettingsSchema,
+  requireThat,
+  friendlyError,
+  type Actor,
+  type CommunityRouter,
+} from '@dev/core';
 import { z } from 'zod';
 
 export function registerLibrary(
@@ -8,6 +18,18 @@ export function registerLibrary(
   actor: (req: FastifyRequest, mutation?: boolean) => Promise<Actor>,
 ) {
   const library = new TextLibrary(router.kernel, router.discord);
+  const publisher = new LibraryPublisher(library, router.discord);
+  const uploads = z.array(libraryUploadSchema).max(2);
+  async function publishSaved(a: Actor, postId: string, requested: boolean) {
+    if (!requested) return undefined;
+    try {
+      await publisher.request(a, postId);
+      await publisher.deliver(a.guildId, postId).catch(() => {});
+    } catch (error) {
+      return `Salvo na biblioteca. Envio ao Discord: ${friendlyError(error)}`;
+    }
+    return undefined;
+  }
   const base = '/api/guilds/:guildId/library';
   const id = (req: FastifyRequest) => z.object({ id: z.string().uuid() }).parse(req.params).id;
   app.get(base, async (req) => {
@@ -17,6 +39,7 @@ export function registerLibrary(
         q: z.string().max(100).optional(),
         saved: z.enum(['true', 'false']).optional(),
         page: z.coerce.number().int().min(0).max(49).optional(),
+        category: z.enum(['prompt', 'snippet', 'guide', 'other']).optional(),
       })
       .strict()
       .parse(req.query);
@@ -62,16 +85,71 @@ export function registerLibrary(
     return {
       ...post,
       authorName: person ? `${person.displayName} · @${person.username}` : 'Membro da comunidade',
+      delivery: await publisher.status(a, post.key),
     };
   });
-  app.post(base, { bodyLimit: 1_200_000 }, async (req) => {
-    const a = await actor(req, true);
-    const input = z.object({ requestId: z.string().uuid(), draft: z.unknown() }).strict().parse(req.body);
-    return library.publish(a, input.draft, input.requestId);
+  app.get(`${base}/:id/images/:index`, async (req, reply) => {
+    const a = await actor(req),
+      index = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(1)
+        .parse((req.params as { index: string }).index);
+    const photo = await library.image(a, id(req), index);
+    return reply.type(photo.mime).send(Buffer.from(photo.data, 'base64'));
   });
-  app.patch(`${base}/:id`, { bodyLimit: 1_200_000 }, async (req) =>
-    library.edit(await actor(req, true), id(req), req.body),
-  );
+  app.post(`${base}/:id/publish`, async (req) => {
+    const a = await actor(req, true);
+    const postId = id(req);
+    z.object({}).strict().parse(req.body);
+    await publisher.request(a, postId);
+    await publisher.deliver(a.guildId, postId).catch(() => {});
+    return publisher.status(a, postId);
+  });
+  app.post(base, { bodyLimit: 14_000_000 }, async (req) => {
+    const a = await actor(req, true);
+    const input = z
+      .object({
+        requestId: z.string().uuid(),
+        draft: libraryDraftSchema,
+        images: uploads.default([]),
+        publishToDiscord: z.boolean().default(false),
+      })
+      .strict()
+      .parse(req.body);
+    const row = await library.publish(a, input.draft, input.requestId, undefined, input.images);
+    const publicationWarning = await publishSaved(a, row.key, input.publishToDiscord);
+    return { ...row, publicationWarning, delivery: await publisher.status(a, row.key) };
+  });
+  app.patch(`${base}/:id`, { bodyLimit: 14_000_000 }, async (req) => {
+    const a = await actor(req, true),
+      postId = id(req);
+    const input = z
+      .union([
+        z
+          .object({
+            draft: libraryDraftSchema,
+            images: uploads.optional(),
+            publishToDiscord: z.boolean().default(false),
+          })
+          .strict(),
+        libraryDraftSchema,
+      ])
+      .parse(req.body);
+    const row = await library.edit(
+      a,
+      postId,
+      'draft' in input ? input.draft : input,
+      'images' in input ? input.images : undefined,
+    );
+    const publicationWarning = await publishSaved(
+      a,
+      postId,
+      'publishToDiscord' in input && input.publishToDiscord,
+    );
+    return { ...row, publicationWarning, delivery: await publisher.status(a, postId) };
+  });
   app.post(`${base}/:id/save`, async (req) => library.save(await actor(req, true), id(req)));
   app.post(`${base}/:id/archive`, async (req) => library.archive(await actor(req, true), id(req)));
 }

@@ -18,6 +18,7 @@ for (const [path, file, type] of [
   ['/login', 'login.html', 'text/html'],
   ['/workspace.js', 'workspace.js', 'text/javascript'],
   ['/workspace.css', 'workspace.css', 'text/css'],
+  ['/library-editor.js', 'library-editor.js', 'text/javascript'],
   ['/library.js', 'library.js', 'text/javascript'],
   ['/styles.css', 'styles.css', 'text/css'],
 ])

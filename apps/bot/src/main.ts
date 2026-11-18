@@ -3,7 +3,7 @@ import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, re
 import { handleChallenge } from './handler.js';
 import { handleCommunity } from './community-handler.js';
 import { handleUtility, utilityNames } from './utility.js';
-import { captureLibrary, handleLibrary } from './library.js';
+import { captureLibrary, handleLibrary, guideLibraryQuestion } from './library.js';
 
 const db = database();
 const service = new ChallengeService(db);
@@ -44,7 +44,7 @@ client.on(Events.MessageCreate, async (message) => {
         const notice = await message
           .reply({
             content:
-              'Não foi possível importar este texto. Confira os cargos permitidos e os limites: 4 TXT de 256 KiB, até 1 MB no total.',
+              'Não foi possível importar. Confira os cargos e limites: 4 TXT/MD de 256 KiB, texto até 1 MB e 2 fotos de até 8 MB no total.',
             allowedMentions: { parse: [], repliedUser: false },
           })
           .catch(() => null);
@@ -53,6 +53,7 @@ client.on(Events.MessageCreate, async (message) => {
             void notice.delete().catch(() => {});
           }, 15000).unref();
       });
+      await guideLibraryQuestion(message, router, a).catch(() => console.warn('library_guidance_failed'));
       await router.levels.message(a, message.channelId, message.content, message.id);
     }
   } catch {

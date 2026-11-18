@@ -1,3 +1,4 @@
+import { showLibraryEditor, libraryMarkdown } from './library-editor.js';
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;
@@ -17,17 +18,36 @@ const demoPost = {
     tags: ['comece-aqui', 'txt'],
     revision: 1,
     source: 'discord',
-    preview: 'Um espaço para guardar o conhecimento da comunidade.',
-    body: 'Um espaço para guardar o conhecimento da comunidade.\n\n1. Escolha o canal de captura nas configurações.\n2. Envie uma mensagem com um ou mais anexos .txt.\n3. Consulte, pesquise e salve o texto completo aqui.\n\nVocê também pode escrever e importar TXT pelo painel. O conteúdo é exibido como texto, nunca executado.',
+    format: 'md',
+    preview: 'Importe Markdown, prepare fotos e publique no Discord sem perder o arquivo completo.',
+    body: '# Publicações da comunidade\n\nUm lugar para organizar prompts, guias e snippets com o arquivo completo.\n\n## Prepare sua publicação\n\n- Importe arquivos .txt ou .md.\n- Adicione até duas fotos.\n- Confira a prévia antes de publicar pelo bot.\n\n## Encontre sem sair da conversa\n\nQuando alguém perguntar “onde tem jailbreak?”, o bot indica o canal configurado e os comandos de busca.',
   },
 };
 
 export async function renderLibrary(root, { api, guildId, demo, toast }) {
   root.replaceChildren();
+  root.classList.add('library-hub');
   const base = `/api/guilds/${guildId}/library`;
   let page = 0,
     saved = false,
     request = 0;
+  let openedId = '',
+    openedDelivery = '',
+    pollTicks = 0;
+  const intro = el('section', null, 'library-intro');
+  const introCopy = el('div');
+  introCopy.append(
+    el('p', 'Biblioteca da comunidade', 'library-caption'),
+    el('h2', 'Do arquivo para a conversa.'),
+    el('p', 'Importe textos, prepare sua publicação e compartilhe pelo bot. Tudo continua organizado aqui.'),
+  );
+  const introNote = el('div', null, 'library-intro-note');
+  introNote.append(
+    el('span', 'TXT + MD', 'library-file-mark'),
+    el('span', 'Texto completo. Fotos opcionais.'),
+  );
+  intro.append(introCopy, introNote);
+  root.append(intro);
   const toolbar = el('div', null, 'library-toolbar');
   const search = el('input');
   search.type = 'search';
@@ -37,8 +57,12 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
   const savedButton = el('button', 'Meus salvos', 'button ghost');
   savedButton.setAttribute('aria-pressed', 'false');
   const create = el('button', '+ Publicar texto', 'button accent');
-  const configure = el('button', 'Canal e permissões', 'button ghost');
-  toolbar.append(search, searchButton, savedButton, configure, create);
+  const configure = el('button', 'Canal e automações', 'button ghost');
+  const categoryFilter = el('select');
+  categoryFilter.setAttribute('aria-label', 'Filtrar categoria');
+  categoryFilter.append(new Option('Todas as categorias', ''));
+  for (const [value, label] of Object.entries(labels)) categoryFilter.append(new Option(label, value));
+  toolbar.append(search, searchButton, categoryFilter, savedButton, configure, create);
   const status = el('p', '', 'library-status');
   status.setAttribute('role', 'status');
   const layout = el('div', null, 'library-layout');
@@ -57,6 +81,28 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
   );
   layout.append(catalog, reader);
   root.append(toolbar, status, layout);
+  const deliveryLabel = {
+    QUEUED: 'Na fila',
+    SENDING: 'Enviando',
+    SENT: 'No Discord',
+    FAILED: 'Envio pendente',
+  };
+  let polling;
+  async function librarySettings() {
+    if (demo)
+      return {
+        channelId: '55555555555555555',
+        channels: [{ id: '55555555555555555', name: 'jailbreaks', type: 0 }],
+        roles: [],
+        enabled: true,
+        canConfigure: false,
+        helperEnabled: true,
+        autoPublishCaptured: true,
+        helperCooldownSeconds: 90,
+        captureAvailable: true,
+      };
+    return api(`${base}/settings`);
+  }
   const fail = (error) => {
     status.textContent = error.message;
     status.classList.add('is-error');
@@ -67,6 +113,8 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
     try {
       const post = demo ? demoPost : await api(`${base}/${id}`);
       if (ticket !== request || !root.isConnected) return;
+      openedId = post.key;
+      openedDelivery = JSON.stringify([post.delivery?.status, post.delivery?.revision]);
       reader.replaceChildren();
       for (const b of list.children) b.classList.toggle('selected', b.dataset.id === id);
       const meta = el('div', null, 'library-meta');
@@ -92,6 +140,32 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
         };
         tags.append(b);
       }
+      const delivery = post.delivery;
+      const state = el('div', null, 'library-delivery-state');
+      state.append(el('span', deliveryLabel[delivery?.status] || 'Na biblioteca', 'library-status-chip'));
+      if (delivery?.url) {
+        const link = el('a', 'Abrir no Discord ↗', 'library-discord-link');
+        link.href = delivery.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        state.append(link);
+      }
+      if (delivery?.status === 'FAILED')
+        state.append(
+          el(
+            'p',
+            'O envio não foi concluído. Confira as permissões do bot no canal e tente novamente.',
+            'library-caption',
+          ),
+        );
+      const gallery = el('div', null, 'library-photo-grid');
+      for (let index = 0; index < (post.data.images?.length ?? 0); index++) {
+        const img = el('img');
+        img.src = `${base}/${post.key}/images/${index}`;
+        img.alt = `Foto ${index + 1} de ${post.data.title}`;
+        img.loading = 'lazy';
+        gallery.append(img);
+      }
       const actions = el('div', null, 'library-actions');
       const copy = el('button', 'Copiar texto', 'button ghost');
       copy.onclick = async () => {
@@ -102,12 +176,12 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
           toast('Não foi possível copiar. Use Baixar TXT.');
         }
       };
-      const download = el('button', 'Baixar TXT', 'button ghost');
+      const download = el('button', `Baixar ${(post.data.format ?? 'txt').toUpperCase()}`, 'button ghost');
       download.onclick = () => {
         const url = URL.createObjectURL(new Blob([post.data.body], { type: 'text/plain;charset=utf-8' }));
         const a = el('a');
         a.href = url;
-        a.download = `publicacao-${post.key}.txt`;
+        a.download = `publicacao-${post.key}.${post.data.format ?? 'txt'}`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       };
@@ -127,8 +201,27 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       };
       actions.append(copy, download, save);
       if (post.canEdit) {
+        const publish = el(
+          'button',
+          delivery?.status === 'SENT' ? 'Atualizar no Discord' : 'Publicar no Discord',
+          'button accent',
+        );
+        publish.disabled = ['QUEUED', 'SENDING'].includes(delivery?.status);
+        publish.onclick = async () => {
+          if (demo) return toast('Demonstração somente para leitura.');
+          publish.disabled = true;
+          try {
+            await api(`${base}/${post.key}/publish`, { method: 'POST', body: '{}' });
+            await load();
+            await open(post.key);
+          } catch (error) {
+            fail(error);
+            publish.disabled = false;
+          }
+        };
+        actions.prepend(publish);
         const edit = el('button', 'Editar', 'button ghost');
-        edit.onclick = () => composer(post);
+        edit.onclick = () => void composer(post).catch(fail);
         const archive = el('button', 'Arquivar', 'button danger');
         archive.onclick = () => {
           const d = dialog('Arquivar publicação');
@@ -158,23 +251,48 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       const text = el('pre', post.data.body, 'library-text');
       text.tabIndex = 0;
       text.setAttribute('aria-label', 'Texto completo da publicação');
-      reader.append(meta, heading, author, tags, actions, text);
+      reader.append(meta, heading, author, state, tags, gallery, actions);
+      if (post.data.format === 'md') {
+        const tabs = el('div', null, 'library-reader-tabs'),
+          formatted = el('button', 'Prévia Markdown', 'button ghost'),
+          raw = el('button', 'Texto completo', 'button ghost'),
+          pane = el('div');
+        tabs.setAttribute('role', 'group');
+        tabs.setAttribute('aria-label', 'Modo de leitura');
+        const show = (pretty) => {
+          pane.replaceChildren(pretty ? libraryMarkdown(post.data.body) : text);
+          formatted.setAttribute('aria-pressed', String(pretty));
+          raw.setAttribute('aria-pressed', String(!pretty));
+        };
+        formatted.onclick = () => show(true);
+        raw.onclick = () => show(false);
+        tabs.append(formatted, raw);
+        reader.append(tabs, pane);
+        show(true);
+      } else reader.append(text);
     } catch (error) {
       fail(error);
     } finally {
       reader.removeAttribute('aria-busy');
     }
   }
-  async function load() {
+  async function load(fromPoll = false) {
+    if (!fromPoll) pollTicks = 0;
     const ticket = ++request;
     status.classList.remove('is-error');
     status.textContent = 'Carregando publicações…';
     list.setAttribute('aria-busy', 'true');
     try {
+      const examples = [demoPost].filter(
+        (p) =>
+          (!categoryFilter.value || p.data.category === categoryFilter.value) &&
+          `${p.data.title} ${p.data.tags.join(' ')}`.toLowerCase().includes(search.value.toLowerCase()) &&
+          (!saved || p.saved),
+      );
       const result = demo
-        ? { items: [demoPost], total: 1 }
+        ? { items: examples, total: examples.length }
         : await api(
-            `${base}?${new URLSearchParams({ q: search.value, saved: String(saved), page: String(page) })}`,
+            `${base}?${new URLSearchParams({ q: search.value, saved: String(saved), page: String(page), ...(categoryFilter.value ? { category: categoryFilter.value } : {}) })}`,
           );
       if (ticket !== request || !root.isConnected) return;
       list.replaceChildren();
@@ -182,6 +300,14 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       for (const post of result.items) {
         const b = el('button', null, 'library-item');
         b.dataset.id = post.key;
+        const flags = el('div', null, 'library-item-flags');
+        flags.append(
+          el('span', (post.data.format ?? 'txt').toUpperCase(), 'library-format-chip'),
+          el('span', deliveryLabel[post.delivery?.status] || 'Biblioteca', 'library-caption'),
+        );
+        if (post.data.images?.length)
+          flags.append(el('span', `${post.data.images.length} foto(s)`, 'library-caption'));
+        b.append(flags);
         b.append(
           el('span', labels[post.data.category], 'library-kind'),
           el('strong', post.data.title),
@@ -200,6 +326,23 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
         );
       prev.disabled = page === 0;
       next.disabled = (page + 1) * 20 >= result.total;
+      clearInterval(polling);
+      if (result.items.some((p) => ['QUEUED', 'SENDING'].includes(p.delivery?.status))) {
+        polling = setInterval(() => {
+          if (!list.isConnected || ++pollTicks > 30) {
+            clearInterval(polling);
+            return;
+          }
+          if (!document.hidden) void load(true);
+        }, 8000);
+      }
+      const active = result.items.find((p) => p.key === openedId);
+      if (
+        fromPoll &&
+        active &&
+        JSON.stringify([active.delivery?.status, active.delivery?.revision]) !== openedDelivery
+      )
+        await open(openedId);
     } catch (error) {
       fail(error);
     } finally {
@@ -223,7 +366,10 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       close();
     });
     const head = el('div', null, 'library-dialog-head');
-    head.append(el('h2', title), closeButton);
+    const heading = el('h2', title);
+    heading.id = `library-dialog-${crypto.randomUUID()}`;
+    node.setAttribute('aria-labelledby', heading.id);
+    head.append(heading, closeButton);
     node.append(head, content, error);
     root.append(node);
     node.showModal();
@@ -235,91 +381,27 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
     parent.append(wrap);
     return control;
   }
-  function composer(post) {
-    const d = dialog(post ? 'Editar publicação' : 'Novo texto para a comunidade'),
-      form = el('form', null, 'library-form');
-    d.content.append(form);
-    const title = field(form, 'Título', el('input'));
-    title.required = true;
-    title.minLength = 3;
-    title.maxLength = 120;
-    title.value = post?.data.title ?? '';
-    const category = field(form, 'Categoria', el('select'));
-    for (const [value, name] of Object.entries(labels)) category.append(new Option(name, value));
-    category.value = post?.data.category ?? 'prompt';
-    const tags = field(form, 'Tags, separadas por vírgula', el('input'));
-    tags.value = post?.data.tags.join(', ') ?? '';
-    const files = field(form, 'Importar TXT · até 4 arquivos de 256 KiB', el('input'));
-    files.type = 'file';
-    files.accept = '.txt,text/plain';
-    files.multiple = true;
-    const body = field(form, 'Conteúdo completo', el('textarea'));
-    body.rows = 16;
-    body.required = true;
-    body.maxLength = 1_000_000;
-    body.value = post?.data.body ?? '';
-    files.onchange = async () => {
-      try {
-        const chosen = [...files.files];
-        if (chosen.length > 4 || chosen.some((f) => f.size > 262144 || !/\.txt$/i.test(f.name)))
-          throw Error('Escolha até 4 TXT, cada um com no máximo 256 KiB.');
-        const texts = [];
-        for (const file of chosen) {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const text = new TextDecoder(bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : 'utf-8', {
-            fatal: true,
-          }).decode(bytes);
-          if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text))
-            throw Error('Envie somente texto, sem dados binários.');
-          texts.push(`--- ${file.name} ---\n${text}`);
-        }
-        body.value = [body.value, ...texts].filter(Boolean).join('\n\n');
-        d.error.textContent = '';
-      } catch (error) {
-        d.error.textContent = error.message;
-      }
-    };
-    const submit = el('button', post ? 'Salvar alterações' : 'Publicar texto', 'button accent');
-    submit.type = 'submit';
-    form.append(submit);
-    const requestId = crypto.randomUUID();
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      if (demo) return toast('Demonstração somente para leitura.');
-      submit.disabled = true;
-      try {
-        if (new TextEncoder().encode(body.value).byteLength > 1_000_000)
-          throw Error('O conteúdo excede 1 MB. Divida em mais publicações.');
-        const draft = {
-          title: title.value,
-          body: body.value,
-          category: category.value,
-          tags: tags.value
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean),
-        };
-        const result = await api(post ? `${base}/${post.key}` : base, {
-          method: post ? 'PATCH' : 'POST',
-          body: JSON.stringify(post ? draft : { requestId, draft }),
-        });
-        d.close();
-        toast(post ? 'Publicação atualizada.' : 'Texto publicado.');
+  async function composer(post) {
+    const settings = await librarySettings();
+    await showLibraryEditor({
+      post,
+      root,
+      base,
+      api,
+      demo,
+      toast,
+      dialog,
+      settings,
+      onSaved: async (id) => {
         await load();
-        await open(result.key);
-      } catch (error) {
-        d.error.textContent = error.message;
-      } finally {
-        submit.disabled = false;
-      }
-    };
+        await open(id);
+      },
+    });
   }
   configure.onclick = async () => {
-    const d = dialog('Captura do Discord e permissões');
+    const d = dialog('Canal, captura e respostas automáticas');
     try {
-      const s = demo
-        ? { channels: [], roles: [], enabled: false, canConfigure: false }
-        : await api(`${base}/settings`);
+      const s = await librarySettings();
       const form = el('form', null, 'library-form');
       d.content.append(form);
       const enabled = field(form, 'Capturar automaticamente no canal', el('input'));
@@ -329,6 +411,40 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       channel.append(new Option('Escolha um canal', ''));
       for (const c of s.channels.filter((c) => c.type === 0)) channel.append(new Option(`# ${c.name}`, c.id));
       channel.value = s.channelId ?? '';
+      const automatic = field(form, 'Republicar capturas pelo bot, com arquivo e fotos', el('input'));
+      automatic.type = 'checkbox';
+      automatic.checked = s.autoPublishCaptured;
+      const helper = field(form, 'Indicar o canal quando alguém perguntar por jailbreaks', el('input'));
+      helper.type = 'checkbox';
+      helper.checked = s.helperEnabled;
+      for (const n of [enabled, automatic, helper]) {
+        n.parentElement.classList.add('library-check');
+        n.parentElement.prepend(n);
+      }
+      const cooldown = field(form, 'Intervalo entre respostas automáticas, em segundos', el('input'));
+      cooldown.type = 'number';
+      cooldown.min = 30;
+      cooldown.max = 3600;
+      cooldown.value = s.helperCooldownSeconds ?? 90;
+      const helperChannels = field(
+        form,
+        'Responder somente nestes canais · vazio permite todos',
+        el('select'),
+      );
+      helperChannels.multiple = true;
+      helperChannels.size = 5;
+      for (const c of s.channels.filter((c) => c.type === 0)) {
+        const option = new Option(`# ${c.name}`, c.id);
+        option.selected = (s.helperChannelIds ?? []).includes(c.id);
+        helperChannels.append(option);
+      }
+      form.append(
+        el(
+          'p',
+          'Reconhece perguntas como “onde tem jailbreak?” e “kd o jailbreak?”. O bot respeita o acesso ao canal e o intervalo configurado.',
+          'library-caption',
+        ),
+      );
       const roleSelect = (label, selected) => {
         const n = field(form, label, el('select'));
         n.multiple = true;
@@ -345,7 +461,7 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       form.append(
         el(
           'p',
-          'Administradores moderam a biblioteca. Autores podem editar e arquivar seus próprios textos. A captura inclui a mensagem e todos os TXT aceitos, sem executar conteúdo.',
+          'Administradores moderam a biblioteca. Autores podem editar e arquivar seus próprios textos. A captura inclui a mensagem, TXT/MD e até duas fotos. Ative a republicação para o bot enviar sua própria publicação.',
         ),
       );
       if (!s.captureAvailable)
@@ -371,6 +487,10 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
               channelId: channel.value,
               publisherRoleIds: [...publishers.selectedOptions].map((o) => o.value),
               moderatorRoleIds: [...moderators.selectedOptions].map((o) => o.value),
+              autoPublishCaptured: automatic.checked,
+              helperEnabled: helper.checked,
+              helperChannelIds: [...helperChannels.selectedOptions].map((o) => o.value),
+              helperCooldownSeconds: Number(cooldown.value),
             }),
           });
           d.close();
@@ -385,7 +505,11 @@ export async function renderLibrary(root, { api, guildId, demo, toast }) {
       d.error.textContent = error.message;
     }
   };
-  create.onclick = () => composer();
+  create.onclick = () => void composer().catch(fail);
+  categoryFilter.onchange = () => {
+    page = 0;
+    void load();
+  };
   searchButton.onclick = () => {
     page = 0;
     void load();

@@ -8,13 +8,39 @@ import {
   levelFor,
   type Question,
   type Ticket,
+  TextLibrary,
+  LibraryPublisher,
 } from '@dev/core';
+
+export async function closeExhaustedLibraryEvent(router: CommunityRouter, eventId: string) {
+  // Keep the event and FAILED delivery for inspection, but release the shared outbox to later work.
+  await router.kernel.db.outboxEvent.updateMany({
+    where: { id: eventId, type: 'library.publish_requested', deliveredAt: null },
+    data: { deliveredAt: router.kernel.clock() },
+  });
+}
 
 export async function communityEvent(router: CommunityRouter, eventId: string) {
   const db = router.kernel.db,
     event = await db.outboxEvent.findUniqueOrThrow({ where: { id: eventId } }),
     payload = event.payload as Record<string, unknown>;
   await router.achievements.consume(event.id);
+  if (event.type === 'library.publish_requested') {
+    try {
+      await new LibraryPublisher(new TextLibrary(router.kernel, router.discord), router.discord).deliver(
+        event.guildId,
+        String(payload.postId),
+      );
+    } catch (error) {
+      const e = error as { code?: string | number; status?: number };
+      const terminal =
+        ['FORBIDDEN', 'NOT_FOUND', 'CHANNEL_CHANGED', 50013, 50001, 10003, 10008].includes(e.code ?? '') ||
+        e.status === 403 ||
+        e.status === 404;
+      if (!terminal) throw error;
+      // Delivery state remains FAILED in the library; consume terminal jobs so they do not poison the outbox.
+    }
+  }
   if (event.type === 'moderation.case_created')
     await router.moderation.process(event.guildId, String(payload.caseId));
   if (['ticket.opened', 'ticket.closed', 'ticket.assigned'].includes(event.type))
