@@ -154,7 +154,16 @@ export async function deliverEvent(db: PrismaClient, port: NotificationPort, eve
       'automod.raid': 'Aumento de entradas detectado; confira a moderação',
       'inventory.item_expired': 'Um item temporário expirou',
     };
-    if (channelId) await port.send(channelId, labels[event.type], event.id);
+    const eventId = (event.payload as { eventId?: string }).eventId;
+    const record =
+      eventId && event.type.startsWith('event.')
+        ? await db.domainRecord.findUnique({
+            where: { guildId_kind_key: { guildId: event.guildId, kind: 'event', key: eventId } },
+            select: { data: true },
+          })
+        : null;
+    const configured = (record?.data as { channelId?: string } | undefined)?.channelId;
+    if (channelId && !configured) await port.send(channelId, labels[event.type], event.id);
   }
   await db.outboxEvent.update({ where: { id: event.id }, data: { deliveredAt: new Date() } });
 }

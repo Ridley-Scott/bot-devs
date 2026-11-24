@@ -2,6 +2,7 @@ import { renderAssistant } from './assistant.js';
 import { renderServerLogs } from './server-logs.js';
 import { renderSettings } from './settings.js';
 import { renderLibrary } from './library.js';
+import { renderAnnouncements, renderEventDesk } from './community-desk.js';
 const $ = (id) => document.getElementById(id);
 document.querySelector('#settings-module option[value="ai"]')?.remove();
 document.querySelector('.module-card[data-module="ai"]')?.remove();
@@ -18,11 +19,12 @@ const pages = [
   ['achievements', 'Conquistas', '☆'],
   ['reputation', 'Reputação', '♡'],
   ['events', 'Eventos e quizzes', '▦'],
+  ['giveaways', 'Sorteios', '☆'],
   ['questions', 'Central de dúvidas', '?'],
   ['ai', 'Assistente de IA', '✧', 'ADMINISTRAÇÃO'],
   ['moderation', 'Moderação', '⬡'],
   ['tickets', 'Tickets', '▤'],
-  ['communications', 'Mensagens e embeds', '✉'],
+  ['communications', 'Anúncios e embeds', '✉'],
   ['stickers', 'Figurinhas e animações', '✦'],
   ['identity', 'Identidade do bot', '◐'],
   ['staff', 'Equipe e staff', '♧'],
@@ -356,6 +358,8 @@ async function navigate(next) {
     'server-logs',
     'jailbreak',
     'communications',
+    'events',
+    'giveaways',
     'identity',
     'staff',
     'roles',
@@ -365,6 +369,20 @@ async function navigate(next) {
   $('records').classList.toggle('hidden', page === 'settings' || customPages.includes(page));
   for (const item of customPages) $(item + '-panel').classList.toggle('hidden', page !== item);
   if (customPages.includes(page)) {
+    if (['communications', 'events', 'giveaways'].includes(page)) {
+      $('primary').classList.add('hidden');
+      if (page === 'communications') {
+        $('subtitle').textContent = 'Monte um cartão, escolha o canal e publique pelo bot.';
+        await renderAnnouncements($('communications-panel'), { api, guildId, demo, toast, fileData });
+      } else {
+        $('subtitle').textContent =
+          page === 'giveaways'
+            ? 'Defina o prêmio, receba inscrições e publique os ganhadores no Discord.'
+            : 'Agende atividades e acompanhe as inscrições pelo painel.';
+        await renderEventDesk($(page + '-panel'), { api, guildId, demo, toast, mode: page });
+      }
+      return;
+    }
     if (page === 'ai') {
       $('primary').classList.add('hidden');
       $('subtitle').textContent = 'Pergunte, revise e investigue com o auxiliar TokenBypass.';
@@ -665,29 +683,6 @@ function formAction(id, fn) {
     }
   };
 }
-formAction('communications-form', async (data) => {
-  const files = [...$('message-images').files];
-  const embed =
-    data.title || data.description || data.image
-      ? {
-          title: data.title || undefined,
-          description: data.description || undefined,
-          color: data.color,
-          image: data.image || undefined,
-        }
-      : undefined;
-  return api(`/api/guilds/${guildId}/messages`, {
-    method: 'POST',
-    headers: { 'idempotency-key': crypto.randomUUID() },
-    body: JSON.stringify({
-      channelId: data.channelId,
-      content: data.content,
-      embed,
-      images: await Promise.all(files.map(fileData)),
-      confirm: true,
-    }),
-  });
-});
 formAction('identity-form', async (data) => {
   const body = { confirm: true };
   if (data.nickname) body.nickname = data.nickname;

@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="dashboard.js"></script>
     <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/community-desk.css" />
     <script type="module" src="/workspace.js"></script>
   </head>
   <body data-app="dev">
@@ -225,33 +226,9 @@
           </form>
           <div id="stickers-progress" aria-live="polite"></div>
         </section>
-        <section class="panel settings hidden" id="communications-panel">
-          <div class="panel-title">
-            <div>
-              <h2>Enviar pelo bot</h2>
-              <p>Mensagens, embeds e imagens no canal escolhido. Menções automáticas são bloqueadas.</p>
-            </div>
-          </div>
-          <form id="communications-form">
-            <label>ID do canal<input name="channelId" pattern="[0-9]{17,20}" required /></label
-            ><label>Mensagem<textarea name="content" rows="3" maxlength="2000"></textarea></label>
-            <div class="form-grid">
-              <label>Título do embed<input name="title" maxlength="256" /></label
-              ><label>Cor<input name="color" type="color" value="#c2f970" /></label>
-            </div>
-            <label>Descrição do embed<textarea name="description" rows="4" maxlength="4096"></textarea></label
-            ><label>Imagem do embed por URL HTTPS<input name="image" type="url" /></label
-            ><label
-              >Enviar imagens como anexos (até 8 MB no total)<input
-                id="message-images"
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                multiple /></label
-            ><label class="checkbox"
-              ><input type="checkbox" required />Confirmo a publicação no canal informado.</label
-            ><button class="button accent">Publicar mensagem</button>
-          </form>
-        </section>
+        <section class="desk hidden" id="communications-panel"></section>
+        <section class="desk hidden" id="events-panel"></section>
+        <section class="desk hidden" id="giveaways-panel"></section>
         <section class="panel settings hidden" id="identity-panel">
           <div class="panel-title">
             <div>

@@ -3,7 +3,7 @@ import { bindServerLogs } from './server-logs.js';
 import { Client, Events, GatewayIntentBits, Partials } from 'discord.js';
 import { ChallengeService, CommunityRouter, DiscordGateway, Kernel, database, requiredEnv } from '@dev/core';
 import { handleChallenge } from './handler.js';
-import { handleCommunity } from './community-handler.js';
+import { handleCommunity, handleEventButton } from './community-handler.js';
 import { handleUtility, utilityNames } from './utility.js';
 import { captureLibrary, handleLibrary, guideLibraryQuestion } from './library.js';
 
@@ -29,7 +29,9 @@ const client = new Client({
 bindServerLogs(client, router);
 client.once(Events.ClientReady, () => console.log('Bot conectado.'));
 client.on(Events.InteractionCreate, (i) => {
-  if (i.isChatInputCommand() && i.commandName === 'ia')
+  if (i.isButton() && i.customId.startsWith('community-event:'))
+    void handleEventButton(i, router).catch(() => console.error('event_button_failed'));
+  else if (i.isChatInputCommand() && i.commandName === 'ia')
     void handleAssistant(i, router).catch(() => console.error('assistant_interaction_failed'));
   else if (i.isChatInputCommand() && i.commandName === 'jailbreak')
     void handleLibrary(i, router).catch(() => console.error('library_interaction_failed'));

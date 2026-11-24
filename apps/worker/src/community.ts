@@ -1,4 +1,5 @@
 import { Routes, type APIThreadChannel } from 'discord.js';
+import { eventPublicationTypes, publishCommunityEvent } from './event-publication.js';
 import {
   type CommunityRouter,
   type Actor,
@@ -24,6 +25,9 @@ export async function communityEvent(router: CommunityRouter, eventId: string) {
   const db = router.kernel.db,
     event = await db.outboxEvent.findUniqueOrThrow({ where: { id: eventId } }),
     payload = event.payload as Record<string, unknown>;
+  if (event.deliveredAt) return;
+  if (eventPublicationTypes.includes(event.type) && typeof payload.eventId === 'string')
+    await publishCommunityEvent(router, event, payload.eventId);
   await router.achievements.consume(event.id);
   if (event.type === 'library.publish_requested') {
     try {

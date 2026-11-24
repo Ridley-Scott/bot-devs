@@ -18,6 +18,8 @@ import {
   recordAudit,
   StickerImports,
   admin,
+  managerOnly,
+  eventSchema,
   type Actor,
   type CommunityRouter,
 } from '@dev/core';
@@ -127,6 +129,8 @@ export async function registerDashboard(
     ['/login.js', 'login.js', 'text/javascript; charset=utf-8'],
     ['/dashboard.js', 'dashboard.js', 'text/javascript; charset=utf-8'],
     ['/settings.js', 'settings.js', 'text/javascript; charset=utf-8'],
+    ['/community-desk.js', 'community-desk.js', 'text/javascript; charset=utf-8'],
+    ['/community-desk.css', 'community-desk.css', 'text/css; charset=utf-8'],
     ['/styles.css', 'styles.css', 'text/css; charset=utf-8'],
   ] as const)
     app.get(route, async (_req, reply) =>
@@ -551,6 +555,62 @@ export async function registerDashboard(
     requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
     const key = z.string().min(10).max(100).parse(req.headers['idempotency-key']);
     return router.administration.send(a, req.body, key);
+  });
+  app.get('/api/guilds/:guildId/messages', async (req) => {
+    const a = await actor(req, false, 'communicationsRoleIds');
+    requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
+    const [channels, messages] = await Promise.all([
+      router.discord.publicationChannels(a, true),
+      db.domainRecord.findMany({
+        where: { guildId: a.guildId, kind: 'sent_message', userId: a.userId },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+      }),
+    ]);
+    const visible = new Set(channels.map((channel) => channel.id));
+    return {
+      channels,
+      messages: messages.flatMap((row) => {
+        const data = row.data as { channelId: string; messageId: string; title?: string };
+        return visible.has(data.channelId) ? [{ ...data, createdAt: row.createdAt }] : [];
+      }),
+    };
+  });
+  app.get('/api/guilds/:guildId/events', async (req) => {
+    const a = await actor(req);
+    managerOnly(a);
+    requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
+    const [channels, roles, events] = await Promise.all([
+      router.discord.publicationChannels(a, true),
+      router.discord.dashboardRoles(a.guildId),
+      router.events.dashboard(a),
+    ]);
+    const visible = new Set(channels.map((channel) => channel.id));
+    return {
+      channels,
+      roles,
+      events: events.filter((event) => !event.channelId || visible.has(event.channelId)),
+    };
+  });
+  app.post('/api/guilds/:guildId/events', async (req) => {
+    const a = await actor(req, true);
+    managerOnly(a);
+    requireThat(router, 'UNAVAILABLE', 'Serviço indisponível.');
+    const input = z
+      .object({
+        id: z.uuid(),
+        action: z.enum(['criar', 'editar', 'publicar', 'iniciar', 'encerrar', 'cancelar', 'premiar']),
+        data: z.unknown().optional(),
+        confirm: z.literal(true),
+      })
+      .strict()
+      .parse(req.body);
+    if (input.action === 'criar' || input.action === 'editar') {
+      const data = eventSchema.parse(input.data);
+      requireThat(data.channelId, 'INVALID_CHANNEL', 'Escolha o canal do Discord.');
+      return router.manageEvent(a, input.action, data, input.id, true);
+    }
+    return router.manageEvent(a, input.action, input.data, input.id, true);
   });
   app.patch('/api/guilds/:guildId/bot-profile', { bodyLimit: 12 * 1024 * 1024 }, async (req) => {
     const a = await actor(req, true);

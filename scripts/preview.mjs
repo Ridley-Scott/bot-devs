@@ -14,6 +14,8 @@ for (const [path, file, type] of [
   ['/', process.argv.includes('--public') ? 'public.html' : 'index.html', 'text/html'],
   ['/assistant.js', 'assistant.js', 'text/javascript'],
   ['/dashboard.js', 'dashboard.js', 'text/javascript'],
+  ['/community-desk.js', 'community-desk.js', 'text/javascript'],
+  ['/community-desk.css', 'community-desk.css', 'text/css'],
   ['/settings.js', 'settings.js', 'text/javascript'],
   ['/login.js', 'login.js', 'text/javascript'],
   ['/login', 'login.html', 'text/html'],

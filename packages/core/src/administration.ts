@@ -62,11 +62,23 @@ export const messageSchema = z
       .strict()
       .optional(),
     images: z.array(upload).max(5).default([]),
+    inlineImage: z.boolean().default(false),
+    button: z
+      .object({ label: z.string().trim().min(1).max(80), url: imageUrl })
+      .strict()
+      .optional(),
     confirm: z.literal(true),
   })
   .strict()
   .refine(
-    (v) => Boolean(v.content || v.embed?.title || v.embed?.description || v.images.length),
+    (v) =>
+      Boolean(
+        v.content?.trim() ||
+        v.embed?.title?.trim() ||
+        v.embed?.description?.trim() ||
+        v.embed?.image ||
+        v.images.length,
+      ),
     'Informe texto, embed ou imagem.',
   );
 export class AdministrationService {
@@ -145,23 +157,28 @@ export class AdministrationService {
         prior = await ctx.get<{ messageId: string; channelId: string }>('sent_message', key, false);
       if (prior) return prior.data;
       const e = d.embed;
+      const image = e?.image ?? (d.inlineImage && files.length ? `attachment://${files[0].name}` : undefined);
       const message = (await this.discord.rest.post(Routes.channelMessages(d.channelId), {
         body: {
           content: d.content,
           allowed_mentions: { parse: [] },
           nonce: createHash('sha256').update(`${a.guildId}:${key}`).digest('hex').slice(0, 24),
           enforce_nonce: true,
-          embeds: e
-            ? [
-                {
-                  title: e.title,
-                  description: e.description,
-                  color: parseInt(e.color.slice(1), 16),
-                  image: e.image ? { url: e.image } : undefined,
-                  thumbnail: e.thumbnail ? { url: e.thumbnail } : undefined,
-                  footer: e.footer ? { text: e.footer } : undefined,
-                },
-              ]
+          embeds:
+            e || image
+              ? [
+                  {
+                    title: e?.title,
+                    description: e?.description,
+                    color: parseInt((e?.color ?? '#7edec7').slice(1), 16),
+                    image: image ? { url: image } : undefined,
+                    thumbnail: e?.thumbnail ? { url: e.thumbnail } : undefined,
+                    footer: e?.footer ? { text: e.footer } : undefined,
+                  },
+                ]
+              : [],
+          components: d.button
+            ? [{ type: 1, components: [{ type: 2, style: 5, label: d.button.label, url: d.button.url }] }]
             : [],
         },
         files: files.map((f) => ({ name: f.name, data: f.data, contentType: f.mime })),
@@ -170,6 +187,7 @@ export class AdministrationService {
         messageId: message.id,
         channelId: d.channelId,
         url: `https://discord.com/channels/${a.guildId}/${d.channelId}/${message.id}`,
+        title: (e?.title || d.content).slice(0, 100),
       };
       await ctx.put('sent_message', key, result, { userId: a.userId });
       await ctx.audit('communication.sent', message.id, null, {

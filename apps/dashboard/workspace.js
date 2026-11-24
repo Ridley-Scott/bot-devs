@@ -43,6 +43,7 @@ const map = {
   achievements: 'trophy',
   reputation: 'heart',
   events: 'calendar',
+  giveaways: 'sparkle',
   questions: 'chat',
   ai: 'sparkle',
   moderation: 'shield',

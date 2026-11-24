@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Kernel, Context, managerOnly, confirm } from './kernel.js';
 import { requireThat, snowflake, type Actor } from './schemas.js';
@@ -14,21 +14,35 @@ const questionSchema = z
   .refine((q) => q.answer < q.options.length);
 export const eventSchema = z
   .object({
-    name: z.string().min(3).max(100),
-    type: z.enum(['QUIZ', 'BUG_HUNT', 'CODE_SPRINT', 'WORKSHOP', 'TOURNAMENT']),
-    category: z.string().min(1).max(50),
+    name: z.string().trim().min(3).max(100),
+    type: z.enum(['QUIZ', 'BUG_HUNT', 'CODE_SPRINT', 'WORKSHOP', 'TOURNAMENT', 'GIVEAWAY']),
+    category: z.string().trim().min(1).max(50),
     startsAt: z.iso.datetime({ offset: true }),
     endsAt: z.iso.datetime({ offset: true }),
     capacity: z.number().int().min(1).max(1000).default(100),
     reward: z.number().int().min(0).max(1000).default(50),
     questions: z.array(questionSchema).max(30).default([]),
+    description: z.string().trim().max(1500).optional(),
+    channelId: snowflake.optional(),
+    roleId: snowflake.optional(),
+    reminderMinutes: z.number().int().min(0).max(1440).optional(),
+    prize: z.string().trim().min(2).max(200).optional(),
+    winnerCount: z.number().int().min(1).max(20).optional(),
+    winners: z.array(snowflake).max(20).default([]),
   })
   .strict()
   .refine(
     (e) => new Date(e.endsAt) > new Date(e.startsAt) && (e.type !== 'QUIZ' || e.questions.length > 0),
-    'Datas inválidas ou quiz sem questões.',
+    'O encerramento deve ser depois do início e o quiz precisa de pelo menos uma pergunta.',
+  )
+  .refine(
+    (e) => e.type !== 'GIVEAWAY' || Boolean(e.prize && e.winnerCount && e.winnerCount <= e.capacity),
+    'Informe o prêmio e uma quantidade de ganhadores dentro do limite de vagas.',
   );
 export type CommunityEvent = z.infer<typeof eventSchema>;
+export type EventPublication =
+  | { channelId: string; status: 'PUBLISHED'; messageId: string }
+  | { channelId: string; status: 'FAILED'; error: string; messageId?: string };
 type QuizAttempt = { eventId: string; index: number; score: number; deadline: string; finished: boolean };
 export class EventService {
   constructor(readonly kernel: Kernel) {}
@@ -36,23 +50,48 @@ export class EventService {
     managerOnly(a);
     return this.kernel.run(a, async (ctx) => {
       if (action === 'criar' || action === 'editar') {
-        const data = eventSchema.parse(input);
-        requireThat(new Date(data.startsAt) > ctx.now, 'PAST', 'Agende o início no futuro.');
+        const data = { ...eventSchema.parse(input), winners: [] };
+        requireThat(new Date(data.endsAt) > ctx.now, 'PAST', 'Agende o encerramento no futuro.');
         const key = id ?? randomUUID();
         if (action === 'editar') {
           const old = await ctx.must<CommunityEvent>('event', key);
           requireThat(old.status === 'SCHEDULED', 'FROZEN', 'Evento já iniciado.');
+          const participants = await ctx.tx.domainRecord.count({
+            where: this.participants(ctx, key),
+          });
+          requireThat(
+            participants === 0 ||
+              (data.capacity >= participants &&
+                data.type === old.data.type &&
+                data.roleId === old.data.roleId &&
+                data.channelId === old.data.channelId),
+            'FROZEN',
+            'Com inscrições ativas, mantenha o tipo, o cargo e o canal, e ofereça vagas para todos os inscritos.',
+          );
+          requireThat(
+            !old.data.channelId || data.channelId === old.data.channelId,
+            'FROZEN',
+            'Mantenha o canal da publicação original.',
+          );
+        } else {
+          if (await ctx.get('event', key, false)) return { id: key };
+          const open = await ctx.tx.domainRecord.count({
+            where: { guildId: a.guildId, kind: 'event', status: { in: ['SCHEDULED', 'ACTIVE'] } },
+          });
+          requireThat(open < 1000, 'LIMIT', 'Há eventos demais em andamento ou agendados.');
         }
         await ctx.put('event', key, data, { status: 'SCHEDULED', expiresAt: new Date(data.startsAt) });
-        await ctx.emit(
-          'event.scheduled',
-          { eventId: key, name: data.name, startsAt: data.startsAt },
-          `event-scheduled:${key}:${data.startsAt}`,
-        );
+        if (new Date(data.startsAt) <= ctx.now) await this.start(ctx, key, data);
+        else await ctx.emit('event.scheduled', { eventId: key, name: data.name, startsAt: data.startsAt });
         return { id: key };
       }
       confirm(confirmed);
       const row = await ctx.must<CommunityEvent>('event', id ?? '');
+      if (action === 'publicar') {
+        requireThat(row.data.channelId, 'INVALID_CHANNEL', 'Este evento não tem canal de publicação.');
+        await ctx.emit('event.publish_requested', { eventId: row.key });
+        return { id: row.key, status: row.status };
+      }
       if (action === 'iniciar') {
         requireThat(
           row.status === 'SCHEDULED' && new Date(row.data.endsAt) > ctx.now,
@@ -65,12 +104,19 @@ export class EventService {
         requireThat(['ACTIVE', 'SCHEDULED'].includes(row.status), 'CLOSED', 'Evento encerrado.');
         return this.close(ctx, row.key, row.data);
       }
+      if (action === 'cancelar') {
+        requireThat(['ACTIVE', 'SCHEDULED'].includes(row.status), 'CLOSED', 'Evento encerrado.');
+        await ctx.put('event', row.key, row.data, { status: 'CANCELLED', expiresAt: null });
+        await ctx.emit('event.cancelled', { eventId: row.key }, `event-cancelled:${row.key}`);
+        return { id: row.key, status: 'CANCELLED' };
+      }
+      requireThat(action === 'premiar', 'INVALID', 'Ação de evento desconhecida.');
       const data = z
         .object({ userId: snowflake, points: z.number().int().min(0).max(1000) })
         .strict()
         .parse(input);
       requireThat(
-        row.status === 'CLOSED' && row.data.type !== 'QUIZ',
+        row.status === 'CLOSED' && !['QUIZ', 'GIVEAWAY'].includes(row.data.type),
         'NOT_CLOSED',
         'Premiação manual exige evento não quiz encerrado.',
       );
@@ -106,9 +152,43 @@ export class EventService {
             },
             `event-reward:${id}:${attempt.userId}`,
           );
+    if (data.type === 'GIVEAWAY') {
+      const entries = await ctx.tx.domainRecord.findMany({
+        where: { ...this.participants(ctx, id), userId: { not: null } },
+        select: { userId: true },
+      });
+      const eligible = entries.map((entry) => entry.userId!);
+      const winners: string[] = [];
+      while (winners.length < data.winnerCount! && eligible.length)
+        winners.push(eligible.splice(randomInt(eligible.length), 1)[0]);
+      data = { ...data, winners };
+    }
     await ctx.put('event', id, data, { status: 'CLOSED', expiresAt: null });
     await ctx.emit('event.closed', { eventId: id, name: data.name }, `event-closed:${id}`);
     return { id, status: 'CLOSED' };
+  }
+  private participants(ctx: Context, id: string) {
+    return {
+      guildId: ctx.actor.guildId,
+      kind: 'event_participant',
+      key: { startsWith: `${id}:` },
+      status: 'ACTIVE',
+    };
+  }
+  async dashboard(a: Actor) {
+    managerOnly(a);
+    return this.kernel.run(a, async (ctx) => {
+      const rows = await ctx.list<CommunityEvent>('event', {}, 50);
+      return Promise.all(
+        rows.map(async (row) => ({
+          ...row.data,
+          id: row.key,
+          status: row.status,
+          participants: await ctx.tx.domainRecord.count({ where: this.participants(ctx, row.key) }),
+          publication: (await ctx.get<EventPublication>('event_publication', row.key, false))?.data ?? null,
+        })),
+      );
+    });
   }
   async list(a: Actor) {
     return this.kernel.run(a, async (ctx) =>
@@ -118,8 +198,10 @@ export class EventService {
         name: row.data.name,
         type: row.data.type,
         category: row.data.category,
+        channelId: row.data.channelId,
         startsAt: row.data.startsAt,
         endsAt: row.data.endsAt,
+        ...(row.data.type === 'GIVEAWAY' ? { prize: row.data.prize, winners: row.data.winners ?? [] } : {}),
         ...(row.status === 'CLOSED'
           ? { questions: row.data.questions }
           : { questionCount: row.data.questions.length }),
@@ -130,13 +212,19 @@ export class EventService {
     return this.kernel.run(a, async (ctx) => {
       const row = await ctx.must<CommunityEvent>('event', id);
       requireThat(
+        leave || !row.data.roleId || a.roles.includes(row.data.roleId),
+        'FORBIDDEN',
+        'Você precisa do cargo indicado para participar.',
+      );
+      requireThat(
         ['SCHEDULED', 'ACTIVE'].includes(row.status) && new Date(row.data.endsAt) > ctx.now,
         'CLOSED',
         'Inscrições encerradas.',
       );
       const key = `${id}:${a.userId}`,
         prior = await ctx.get('event_participant', key, false);
-      if (!leave && prior?.status !== 'ACTIVE') {
+      if ((leave && prior?.status !== 'ACTIVE') || (!leave && prior?.status === 'ACTIVE')) return prior;
+      if (!leave) {
         const count = await ctx.tx.domainRecord.count({
           where: {
             guildId: a.guildId,
@@ -269,12 +357,14 @@ export class EventService {
           await this.start(ctx, event.key, event.data);
         else if (
           event.status === 'SCHEDULED' &&
-          new Date(event.data.startsAt).getTime() - ctx.now.getTime() <= 600000
+          (event.data.reminderMinutes ?? 10) > 0 &&
+          new Date(event.data.startsAt).getTime() - ctx.now.getTime() <=
+            (event.data.reminderMinutes ?? 10) * 60000
         )
           await ctx.emit(
             'event.reminder',
             { eventId: event.key, name: event.data.name },
-            `event-reminder:${event.key}`,
+            `event-reminder:${event.key}:${event.data.startsAt}`,
           );
       }
     });

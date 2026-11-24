@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Kernel, admin } from './kernel.js';
+import { Kernel, admin, managerOnly } from './kernel.js';
 import { requireThat, type Actor } from './schemas.js';
 import { BattleService } from './battles.js';
 import { LevelService, levelConfigSchema } from './levels.js';
@@ -7,7 +7,7 @@ import { SquadService, type Squad } from './squads.js';
 import { EconomyService, shopSchema } from './economy.js';
 import { AchievementService } from './achievements.js';
 import { ReputationService } from './reputation.js';
-import { EventService } from './events.js';
+import { EventService, eventSchema } from './events.js';
 import { QuestionService } from './questions.js';
 import { AIService, OpenAIProvider } from './ai.js';
 import { ModerationService, TicketService, ticketSettingsSchema } from './moderation.js';
@@ -44,6 +44,37 @@ export class CommunityRouter {
     this.ai = new AIService(kernel, new OpenAIProvider());
     this.moderation = new ModerationService(kernel, discord);
     this.tickets = new TicketService(kernel, discord);
+  }
+  async assertEventChannel(a: Actor, id: string) {
+    const row = await this.kernel.db.domainRecord.findUnique({
+      where: { guildId_kind_key: { guildId: a.guildId, kind: 'event', key: id } },
+      select: { data: true },
+    });
+    const channelId = (row?.data as { channelId?: string } | undefined)?.channelId;
+    if (channelId) await this.discord.assertChannel(a, channelId);
+  }
+  async manageEvent(a: Actor, action: string, input: unknown, id?: string, confirmed = false) {
+    managerOnly(a);
+    if (action !== 'criar' && id) await this.assertEventChannel(a, id);
+    if (action === 'criar' || action === 'editar') {
+      const data = eventSchema.parse(input);
+      if (data.channelId) {
+        const channel = await this.discord.assertChannel(a, data.channelId);
+        requireThat(
+          channel.type === 0 || channel.type === 5,
+          'INVALID_CHANNEL',
+          'Escolha um canal de texto ou de anúncios.',
+        );
+      }
+      if (data.roleId)
+        requireThat(
+          (await this.discord.dashboardRoles(a.guildId)).some((role) => role.id === data.roleId),
+          'INVALID_ROLE',
+          'O cargo necessário deve existir neste servidor.',
+        );
+      input = data;
+    }
+    return this.events.manage(a, action, input, id, confirmed);
   }
   async execute(a: Actor, group: string, action: string, input: unknown, requestId: string) {
     const d = z.record(z.string(), z.unknown()).parse(input),
@@ -175,11 +206,22 @@ export class CommunityRouter {
       case 'rep':
         if (action === 'dar') return this.rep.give(a, d);
         return this.rep.execute(a, action, d);
-      case 'evento':
-        if (action === 'listar') return this.events.list(a);
-        if (action === 'participar' || action === 'sair')
-          return this.events.participate(a, str(d, 'id'), action === 'sair');
-        return this.events.manage(a, action, body, id, confirmed);
+      case 'evento': {
+        if (action === 'listar') {
+          const events = await this.events.list(a);
+          if (!events.some((event) => event.channelId)) return events;
+          const visible = new Set(
+            (await this.discord.publicationChannels(a, true)).map((channel) => channel.id),
+          );
+          return events.filter((event) => !event.channelId || visible.has(event.channelId));
+        }
+        if (action === 'participar' || action === 'sair') {
+          const eventId = str(d, 'id');
+          await this.assertEventChannel(a, eventId);
+          return this.events.participate(a, eventId, action === 'sair');
+        }
+        return this.manageEvent(a, action, body, id, confirmed);
+      }
       case 'quiz':
         if (action === 'ranking' || action === 'historico')
           return this.events.results(a, action === 'historico');

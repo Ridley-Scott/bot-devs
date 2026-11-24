@@ -1,7 +1,27 @@
-import { AttachmentBuilder, MessageFlags, type ChatInputCommandInteraction } from 'discord.js';
+import {
+  AttachmentBuilder,
+  MessageFlags,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+} from 'discord.js';
 import { friendlyError, requireThat, type CommunityRouter } from '@dev/core';
 import { commandCatalog } from './community-commands.js';
 import { resultEmbed } from './presentation.js';
+export async function handleEventButton(i: ButtonInteraction, router: CommunityRouter) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    const match = /^community-event:(join|leave):([0-9a-f-]{36})$/i.exec(i.customId);
+    requireThat(i.guildId && match, 'INVALID_EVENT', 'Inscrição indisponível.');
+    requireThat(!i.user.bot, 'FORBIDDEN', 'Apenas membros podem participar.');
+    const actor = await router.discord.actor(i.guildId, i.user.id);
+    const leave = match[1] === 'leave';
+    await router.assertEventChannel(actor, match[2]);
+    await router.events.participate(actor, match[2], leave);
+    await i.editReply(leave ? 'Sua inscrição foi removida.' : 'Sua inscrição está confirmada.');
+  } catch (error) {
+    await i.editReply(friendlyError(error));
+  }
+}
 export async function handleCommunity(i: ChatInputCommandInteraction, router: CommunityRouter) {
   await i.deferReply({ flags: MessageFlags.Ephemeral });
   try {

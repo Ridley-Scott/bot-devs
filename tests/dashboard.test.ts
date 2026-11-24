@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, test, expect, vi } from 'vitest';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { testDatabase, manager, member, config, draft } from './database.js';
 import { ChallengeService } from '../packages/core/src/service.js';
 import { buildApi } from '../apps/api/src/app.js';
@@ -25,7 +25,9 @@ beforeAll(async () => {
   });
   app = buildApi(async () => {});
   const gateway = new DiscordGateway('test-token', fixture.db);
-  gateway.assertChannel = async () => ({}) as never;
+  gateway.assertChannel = async () => ({ type: 0 }) as never;
+  gateway.publicationChannels = async () => [{ id: config.channelId, name: 'desafios', type: 0 }];
+  gateway.dashboardRoles = async () => [{ id: panelRole, name: 'Equipe do painel' }];
   gateway.safeRole = async () => ({}) as never;
   gateway.self = async () => '99999999999999999';
   gateway.rest.patch = patchDiscord as never;
@@ -147,6 +149,54 @@ test('Painel descobre servidores antes da configuração e mantém o filtro de p
   expect(configured.json().find((g: { id: string }) => g.id === newGuild).configured).toBe(true);
 });
 
+test('Web cria sorteio no servidor autorizado, protege a mutação e permite consultar a publicação', async () => {
+  const url = `/api/guilds/${manager.guildId}/events`;
+  const id = randomUUID();
+  const payload = {
+    id,
+    action: 'criar',
+    confirm: true,
+    data: {
+      name: 'Sorteio Web',
+      type: 'GIVEAWAY',
+      category: 'Comunidade',
+      channelId: config.channelId,
+      roleId: panelRole,
+      prize: 'Livro de TypeScript',
+      winnerCount: 2,
+      startsAt: new Date(Date.now() + 3600000).toISOString(),
+      endsAt: new Date(Date.now() + 7200000).toISOString(),
+    },
+  };
+  const cookies = { session: secret };
+  const origin = 'http://localhost:3000';
+  expect((await app.inject({ method: 'POST', url, cookies, payload, headers: { origin } })).statusCode).toBe(
+    403,
+  );
+  const request = {
+    method: 'POST' as const,
+    url,
+    cookies,
+    headers: { origin, 'x-csrf-token': csrf },
+    payload,
+  };
+  expect((await app.inject(request)).json()).toEqual({ id });
+  expect((await app.inject(request)).json()).toEqual({ id });
+  const events = await app.inject({ url, cookies });
+  expect(events.json()).toMatchObject({
+    channels: [{ id: config.channelId }],
+    events: [{ id, type: 'GIVEAWAY', participants: 0, publication: null }],
+  });
+  expect(
+    await fixture.db.outboxEvent.count({
+      where: {
+        guildId: manager.guildId,
+        type: 'event.scheduled',
+        payload: { path: ['eventId'], equals: id },
+      },
+    }),
+  ).toBe(1);
+});
 test('Painel calcula métricas atuais sem depender do snapshot do worker', async () => {
   await fixture.db.account.create({ data: { guildId: manager.guildId, userId: manager.userId, coins: 73 } });
   await fixture.db.domainRecord.create({

@@ -16,8 +16,15 @@ test('Comunicação exige staff, respeita retry e não registra arquivos na audi
     const gateway = {
       assertChannel: async () => {},
       rest: {
-        post: async () => {
+        post: async (_route: string, options: unknown) => {
           sent++;
+          expect(options).toMatchObject({
+            body: {
+              allowed_mentions: { parse: [] },
+              embeds: [{ image: { url: 'attachment://banner.png' } }],
+              components: [{ components: [{ style: 5, url: 'https://example.com/novidades' }] }],
+            },
+          });
           return { id: '77777777777777777' };
         },
       },
@@ -27,6 +34,14 @@ test('Comunicação exige staff, respeita retry e não registra arquivos na audi
         channelId: config.channelId,
         content: 'Mensagem pública',
         embed: { title: 'Olá', color: '#123456' },
+        images: [
+          {
+            name: 'banner.png',
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j8X8AAAAASUVORK5CYII=',
+          },
+        ],
+        inlineImage: true,
+        button: { label: 'Novidades', url: 'https://example.com/novidades' },
         confirm: true,
       };
     await expect(service.send(member, data, 'request-one')).rejects.toMatchObject({ code: 'FORBIDDEN' });

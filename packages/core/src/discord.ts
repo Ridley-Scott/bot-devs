@@ -93,7 +93,7 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     const roles = (await this.rest.get(Routes.guildRoles(guildId))) as APIRole[];
     return roles.filter((role) => role.id !== guildId).map(({ id, name }) => ({ id, name }));
   }
-  async publicationChannels(a: Actor) {
+  async publicationChannels(a: Actor, includeAnnouncement = false) {
     const [channels, c] = await Promise.all([
       this.rest.get(Routes.guildChannels(a.guildId)) as Promise<APIChannel[]>,
       this.context(a.guildId, a.userId),
@@ -101,7 +101,8 @@ export class DiscordGateway implements ChannelAccessPort, EvidencePort, Moderati
     return channels
       .filter(
         (channel) =>
-          channel.type === ChannelType.GuildText &&
+          (channel.type === ChannelType.GuildText ||
+            (includeAnnouncement && channel.type === ChannelType.GuildAnnouncement)) &&
           Boolean(
             channelPermissions(
               c.permissions,
