@@ -87,7 +87,7 @@ export async function publishCommunityEvent(
       ['SCHEDULED', 'ACTIVE'].includes(row.status) &&
       Date.parse(data.endsAt) > router.kernel.clock().getTime();
     const winners = data.winners ?? [],
-      giveaway = data.type === 'GIVEAWAY';
+      giveaway = Boolean(data.winnerCount);
     const fields = [
       { name: 'Início', value: timestamp(data.startsAt), inline: true },
       { name: giveaway ? 'Sorteio em' : 'Encerramento', value: timestamp(data.endsAt), inline: true },
@@ -116,6 +116,7 @@ export async function publishCommunityEvent(
         {
           title: data.name,
           description: data.description || undefined,
+          image: data.image ? { url: data.image } : undefined,
           color: row.status === 'CANCELLED' ? 0xf39d96 : giveaway ? 0xe9bd75 : 0x7edec7,
           fields,
           footer: { text: `${types[data.type]} · ${data.category} · ${stages[row.status]}` },

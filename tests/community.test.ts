@@ -183,72 +183,83 @@ test('Parte 08: quiz não revela gabarito antes do fechamento e recompensa uma v
   ).toBe(1);
   await expect(events.quiz(member, event.id)).rejects.toMatchObject({ code: 'QUIZ_EXPIRED' });
 });
-test('Sorteio mantém inscrições únicas e atualiza o mesmo cartão com os ganhadores', async () => {
-  const start = new Date('2028-01-01T12:00:00Z');
-  let clock = start;
-  const k = new Kernel(fixture.db, () => clock);
-  const events = new EventService(k);
-  const role = '88888888888888888';
-  const data = {
-    name: 'Sorteio da comunidade',
-    type: 'GIVEAWAY',
-    category: 'Comunidade',
-    prize: 'Um livro',
-    winnerCount: 2,
-    capacity: 3,
-    channelId: config.channelId,
-    roleId: role,
-    startsAt: new Date(start.getTime() + 30000).toISOString(),
-    endsAt: new Date(start.getTime() + 60000).toISOString(),
-  };
-  await expect(events.manage(member, 'criar', data)).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  const result = await events.manage(manager, 'criar', data);
-  const id = (result as { id: string }).id;
-  const post = vi.fn(async (_route, _options) => ({ id: '77777777777777777' }));
-  const patch = vi.fn(async (_route, _options) => {});
-  const router = {
-    kernel: k,
-    discord: { rest: { get: async () => ({ guild_id: manager.guildId, type: 0 }), post, patch } },
-  } as unknown as CommunityRouter;
-  const publication = { id, guildId: manager.guildId, type: 'event.scheduled' };
-  await publishCommunityEvent(router, publication, id);
-  expect(post).toHaveBeenCalledWith(
-    expect.any(String),
-    expect.objectContaining({
-      body: expect.objectContaining({
-        allowed_mentions: { parse: [] },
-        components: [
-          {
-            type: 1,
-            components: expect.arrayContaining([
-              expect.objectContaining({ custom_id: `community-event:join:${id}` }),
-            ]),
-          },
-        ],
+test.each(['GIVEAWAY', 'WORKSHOP'])(
+  '%s sorteia automaticamente e mantém foto e resultado no mesmo cartão',
+  async (type) => {
+    const start = new Date('2028-01-01T12:00:00Z');
+    let clock = start;
+    const k = new Kernel(fixture.db, () => clock);
+    const events = new EventService(k);
+    const role = '88888888888888888';
+    const data = {
+      name: 'Sorteio da comunidade',
+      type,
+      image: 'https://example.com/evento.png',
+      category: 'Comunidade',
+      prize: 'Um livro',
+      winnerCount: type === 'WORKSHOP' ? 1 : 2,
+      capacity: 3,
+      channelId: config.channelId,
+      roleId: role,
+      startsAt: new Date(start.getTime() + 30000).toISOString(),
+      endsAt: new Date(start.getTime() + 60000).toISOString(),
+    };
+    await expect(events.manage(member, 'criar', data)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const result = await events.manage(manager, 'criar', data);
+    await expect(events.manage(manager, 'criar', { ...data, winnerCount: 4 })).rejects.toThrow();
+    await expect(
+      events.manage(manager, 'criar', { ...data, image: 'http://example.com/foto.png' }),
+    ).rejects.toThrow();
+    const id = (result as { id: string }).id;
+    const post = vi.fn(async (_route, _options) => ({ id: '77777777777777777' }));
+    const patch = vi.fn(async (_route, _options) => {});
+    const router = {
+      kernel: k,
+      discord: { rest: { get: async () => ({ guild_id: manager.guildId, type: 0 }), post, patch } },
+    } as unknown as CommunityRouter;
+    const publication = { id, guildId: manager.guildId, type: 'event.scheduled' };
+    await publishCommunityEvent(router, publication, id);
+    expect(post).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        body: expect.objectContaining({
+          allowed_mentions: { parse: [] },
+          components: [
+            {
+              type: 1,
+              components: expect.arrayContaining([
+                expect.objectContaining({ custom_id: `community-event:join:${id}` }),
+              ]),
+            },
+          ],
+        }),
       }),
-    }),
-  );
-  await expect(events.participate(member, id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
-  await events.participate({ ...member, roles: [role] }, id);
-  await events.participate({ ...member, roles: [role] }, id);
-  await events.participate({ ...other, roles: [role] }, id);
-  await events.participate(other, id, true);
-  expect((await events.dashboard(manager)).find((event) => event.id === id)?.participants).toBe(1);
-  clock = new Date(start.getTime() + 60001);
-  await events.tick(manager);
-  await events.tick(manager);
-  await expect(events.participate({ ...other, roles: [role] }, id)).rejects.toMatchObject({ code: 'CLOSED' });
-  const closed = (await events.dashboard(manager)).find((event) => event.id === id);
-  expect(closed).toMatchObject({
-    status: 'CLOSED',
-    winners: [member.userId],
-    publication: { status: 'PUBLISHED' },
-  });
-  await publishCommunityEvent(router, { ...publication, type: 'event.closed' }, id);
-  expect(post).toHaveBeenCalledTimes(1);
-  expect(patch.mock.calls[0]?.[1].body).toMatchObject({ components: [] });
-  expect(JSON.stringify(patch.mock.calls)).toContain(member.userId);
-});
+    );
+    await expect(events.participate(member, id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await events.participate({ ...member, roles: [role] }, id);
+    await events.participate({ ...member, roles: [role] }, id);
+    await events.participate({ ...other, roles: [role] }, id);
+    await events.participate(other, id, true);
+    expect((await events.dashboard(manager)).find((event) => event.id === id)?.participants).toBe(1);
+    clock = new Date(start.getTime() + 60001);
+    await events.tick(manager);
+    await events.tick(manager);
+    await expect(events.participate({ ...other, roles: [role] }, id)).rejects.toMatchObject({
+      code: 'CLOSED',
+    });
+    const closed = (await events.dashboard(manager)).find((event) => event.id === id);
+    expect(closed).toMatchObject({
+      status: 'CLOSED',
+      winners: [member.userId],
+      publication: { status: 'PUBLISHED' },
+    });
+    await publishCommunityEvent(router, { ...publication, type: 'event.closed' }, id);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(patch.mock.calls[0]?.[1].body).toMatchObject({ components: [] });
+    expect(patch.mock.calls[0]?.[1].body.embeds[0].image).toEqual({ url: data.image });
+    expect(JSON.stringify(patch.mock.calls)).toContain(member.userId);
+  },
+);
 test('Parte 07: autorreputação e duplicação bloqueadas; revogação não altera XP', async () => {
   const rep = new ReputationService(kernel, { verify: async () => {} });
   const data = {

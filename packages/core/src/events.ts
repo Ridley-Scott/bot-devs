@@ -23,6 +23,11 @@ export const eventSchema = z
     reward: z.number().int().min(0).max(1000).default(50),
     questions: z.array(questionSchema).max(30).default([]),
     description: z.string().trim().max(1500).optional(),
+    image: z
+      .url()
+      .max(1500)
+      .refine((url) => url.startsWith('https://'), 'Use um link HTTPS para a foto.')
+      .optional(),
     channelId: snowflake.optional(),
     roleId: snowflake.optional(),
     reminderMinutes: z.number().int().min(0).max(1440).optional(),
@@ -38,6 +43,10 @@ export const eventSchema = z
   .refine(
     (e) => e.type !== 'GIVEAWAY' || Boolean(e.prize && e.winnerCount && e.winnerCount <= e.capacity),
     'Informe o prêmio e uma quantidade de ganhadores dentro do limite de vagas.',
+  )
+  .refine(
+    (e) => !e.winnerCount || (e.winnerCount <= e.capacity && e.type !== 'QUIZ'),
+    'A quantidade de ganhadores deve caber nas vagas. Quiz usa pontuação, sem sorteio.',
   );
 export type CommunityEvent = z.infer<typeof eventSchema>;
 export type EventPublication =
@@ -116,7 +125,7 @@ export class EventService {
         .strict()
         .parse(input);
       requireThat(
-        row.status === 'CLOSED' && !['QUIZ', 'GIVEAWAY'].includes(row.data.type),
+        row.status === 'CLOSED' && !['QUIZ', 'GIVEAWAY'].includes(row.data.type) && !row.data.winnerCount,
         'NOT_CLOSED',
         'Premiação manual exige evento não quiz encerrado.',
       );
@@ -152,7 +161,7 @@ export class EventService {
             },
             `event-reward:${id}:${attempt.userId}`,
           );
-    if (data.type === 'GIVEAWAY') {
+    if (data.winnerCount) {
       const entries = await ctx.tx.domainRecord.findMany({
         where: { ...this.participants(ctx, id), userId: { not: null } },
         select: { userId: true },
@@ -201,7 +210,10 @@ export class EventService {
         channelId: row.data.channelId,
         startsAt: row.data.startsAt,
         endsAt: row.data.endsAt,
-        ...(row.data.type === 'GIVEAWAY' ? { prize: row.data.prize, winners: row.data.winners ?? [] } : {}),
+        image: row.data.image,
+        ...(row.data.winnerCount
+          ? { prize: row.data.prize, winnerCount: row.data.winnerCount, winners: row.data.winners ?? [] }
+          : {}),
         ...(row.status === 'CLOSED'
           ? { questions: row.data.questions }
           : { questionCount: row.data.questions.length }),

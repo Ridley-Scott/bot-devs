@@ -396,7 +396,7 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
           `${item.participants}/${item.capacity} inscritos${item.prize ? ' · Prêmio: ' + item.prize : ''}`,
         );
         card.append(heading, date, summary);
-        if (giveaway && item.status === 'CLOSED')
+        if (item.winnerCount && item.status === 'CLOSED')
           card.append(
             node(
               'p',
@@ -422,8 +422,8 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
           );
         if (open(item))
           actions.append(
-            button(giveaway ? 'Sortear agora' : 'Encerrar', () =>
-              perform(item, 'encerrar', giveaway ? 'Sortear agora' : 'Encerrar'),
+            button(item.winnerCount ? 'Sortear agora' : 'Encerrar', () =>
+              perform(item, 'encerrar', item.winnerCount ? 'Sortear agora' : 'Encerrar'),
             ),
             button('Cancelar', () => perform(item, 'cancelar', 'Cancelar')),
           );
@@ -477,7 +477,7 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
         'accent',
       );
       const explanation =
-        action === 'encerrar' && giveaway
+        action === 'encerrar' && item.winnerCount
           ? 'As inscrições serão encerradas e o bot sorteará os ganhadores entre os inscritos.'
           : action === 'cancelar'
             ? 'As inscrições serão fechadas e a publicação será marcada como cancelada.'
@@ -501,6 +501,11 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
         type: 'textarea',
         rows: 3,
         maxLength: 1500,
+      });
+      const image = field(form, 'Foto (link HTTPS)', 'image', {
+        type: 'url',
+        maxLength: 1500,
+        hint: 'Cole o link direto da foto para exibir dentro do cartão no Discord.',
       });
       const fields = node('div', '', 'desk-fields');
       const channel = field(fields, 'Canal da publicação', 'channelId', {
@@ -549,23 +554,20 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
             required: true,
             value: 50,
           });
-      const prize = giveaway
-        ? field(fields, 'Prêmio', 'prize', {
-            required: true,
-            minLength: 2,
-            maxLength: 200,
-            hint: 'O bot publica o resultado. A equipe entrega o prêmio.',
-          })
-        : null;
-      const winnerCount = giveaway
-        ? field(fields, 'Quantidade de ganhadores', 'winnerCount', {
-            type: 'number',
-            min: 1,
-            max: 20,
-            required: true,
-            value: 1,
-          })
-        : null;
+      const prize = field(fields, 'Prêmio', 'prize', {
+        required: giveaway,
+        minLength: 2,
+        maxLength: 200,
+        hint: 'O bot publica o resultado. A equipe entrega o prêmio.',
+      });
+      const winnerCount = field(fields, 'Quantidade de ganhadores', 'winnerCount', {
+        type: 'number',
+        min: giveaway ? 1 : 0,
+        max: 20,
+        required: true,
+        value: giveaway ? 1 : 0,
+        hint: 'Sorteio automático entre os inscritos ao encerrar. Em eventos, use 0 para não sortear.',
+      });
       form.append(
         fields,
         node(
@@ -645,6 +647,7 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
         name.value = item.name;
         if (type) type.value = item.type;
         description.value = item.description ?? '';
+        image.value = item.image ?? '';
         channel.value = item.channelId ?? '';
         channel.disabled = Boolean(item.channelId);
         category.value = item.category;
@@ -654,12 +657,16 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
         role.value = item.roleId ?? '';
         reminder.value = item.reminderMinutes ?? 10;
         if (reward) reward.value = item.reward;
-        if (prize) prize.value = item.prize;
-        if (winnerCount) winnerCount.value = item.winnerCount;
+        if (prize) prize.value = item.prize ?? '';
+        winnerCount.value = item.winnerCount ?? (giveaway ? 1 : 0);
         item.questions?.forEach(addQuestion);
       }
       function repaint() {
         const quiz = type?.value === 'QUIZ';
+        winnerCount.disabled = quiz;
+        winnerCount.parentElement.hidden = quiz;
+        prize.disabled = quiz;
+        prize.parentElement.hidden = quiz;
         questions.hidden = !quiz;
         questions.disabled = !quiz;
         if (reward) {
@@ -667,7 +674,11 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
           reward.disabled = !quiz;
         }
         const caption = [
-          ...(giveaway ? [`Prêmio: ${prize.value || '—'} · ${winnerCount.value} ganhador(es)`] : []),
+          ...(!quiz && Number(winnerCount.value) > 0
+            ? [
+                `Prêmio: ${prize.value || '—'} · ${winnerCount.value} ganhador(es) · sorteio automático ao encerrar`,
+              ]
+            : []),
           `${asDate(start.value)} → ${asDate(end.value)}`,
           `${capacity.value || '—'} vagas`,
         ];
@@ -677,6 +688,15 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
             description.value || 'Descrição da publicação.',
             [
               ...caption.map((line) => node('p', line, 'desk-muted')),
+              ...(image.value.startsWith('https://')
+                ? [
+                    Object.assign(node('img'), {
+                      src: image.value,
+                      alt: 'Foto do evento',
+                      referrerPolicy: 'no-referrer',
+                    }),
+                  ]
+                : []),
               node('span', 'Participar', 'desk-preview-control'),
               node('span', 'Sair', 'desk-preview-control'),
             ],
@@ -694,12 +714,21 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
           status.textContent = 'Escolha um encerramento no futuro e depois do início.';
           return;
         }
+        if (image.value && !image.value.startsWith('https://')) {
+          status.textContent = 'Use um link HTTPS para a foto.';
+          return;
+        }
+        if (type?.value !== 'QUIZ' && Number(winnerCount.value) > Number(capacity.value)) {
+          status.textContent = 'A quantidade de ganhadores deve caber nas vagas.';
+          return;
+        }
         submit.disabled = true;
         status.textContent = 'Salvando…';
         try {
           const data = {
             name: name.value.trim(),
             description: description.value.trim(),
+            image: image.value.trim() || undefined,
             type: type?.value ?? 'GIVEAWAY',
             channelId: channel.value,
             category: category.value.trim(),
@@ -709,8 +738,8 @@ export async function renderEventDesk(root, { api, guildId, demo, toast, mode })
             capacity: Number(capacity.value),
             reminderMinutes: Number(reminder.value),
             reward: Number(reward?.value ?? 0),
-            prize: prize?.value.trim(),
-            winnerCount: winnerCount ? Number(winnerCount.value) : undefined,
+            prize: type?.value !== 'QUIZ' ? prize.value.trim() || undefined : undefined,
+            winnerCount: type?.value !== 'QUIZ' ? Number(winnerCount.value) || undefined : undefined,
             questions: type?.value === 'QUIZ' ? [...questionInputs.values()].map((read) => read()) : [],
           };
           await post(api, path, { id, action: item ? 'editar' : 'criar', data, confirm: true });
